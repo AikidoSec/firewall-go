@@ -32,7 +32,7 @@ func TestSidequest(t *testing.T) {
 		assert.Equal(t, "firewall-go", r.Header.Get("X-Agent-Library"))
 		switch r.URL.Path {
 		case "/api/runtime/sidequest/config":
-			_, _ = io.WriteString(w, `{"updatedAt":"2026-11-30T12:00:00.000001Z","enabled":true,"sidequestIPs":["203.0.113.9"],"responseTimeoutMs":100,"maxBodySizeBytes":4096}`)
+			_, _ = io.WriteString(w, `{"updatedAt":1796040000000,"enabled":true,"sidequestIPs":["203.0.113.9"],"responseTimeoutMs":100,"maxBodySizeBytes":4096}`)
 		case "/api/runtime/sidequest/response":
 			lookups.Add(1)
 			var payload cloud.SidequestLookup

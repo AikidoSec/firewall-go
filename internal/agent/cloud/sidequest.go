@@ -13,7 +13,7 @@ import (
 const sidequestRoute = "/api/runtime/sidequest/"
 
 type SidequestConfig struct {
-	UpdatedAt         string   `json:"updatedAt"`
+	UpdatedAt         int64    `json:"updatedAt"` // Unix milliseconds, unlike configUpdatedAt (seconds).
 	Enabled           bool     `json:"enabled"`
 	IPs               []string `json:"sidequestIPs"`
 	ResponseTimeoutMs int      `json:"responseTimeoutMs"`

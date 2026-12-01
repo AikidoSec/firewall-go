@@ -10,7 +10,7 @@ import (
 )
 
 type SidequestSnapshot struct {
-	updatedAt   string
+	updatedAt   int64
 	client      *cloud.Client
 	enabled     bool
 	ips         map[netip.Addr]struct{}
@@ -55,7 +55,7 @@ func refreshSidequest(ctx context.Context, client CloudClient) {
 	if err != nil || cfg == nil || ctx.Err() != nil {
 		return
 	}
-	if _, err := time.Parse("2006-01-02T15:04:05.000000Z", cfg.UpdatedAt); err != nil || cfg.ResponseTimeoutMs <= 0 || cfg.MaxBodySizeBytes <= 0 {
+	if cfg.UpdatedAt <= 0 || cfg.ResponseTimeoutMs <= 0 || cfg.MaxBodySizeBytes <= 0 {
 		return
 	}
 

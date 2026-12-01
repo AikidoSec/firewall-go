@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -17,6 +18,45 @@ type sidequestTestTransport func(*http.Request) (*http.Response, error)
 
 func (f sidequestTestTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f(r)
+}
+
+func TestSidequestSnapshotTimestamp(t *testing.T) {
+	const initial int64 = 1796040000000
+	for _, tt := range []struct {
+		name       string
+		timestamp  string
+		wantUpdate bool
+	}{
+		{name: "newer milliseconds", timestamp: "1796040000001", wantUpdate: true},
+		{name: "equal timestamp", timestamp: "1796040000000"},
+		{name: "older timestamp", timestamp: "1796039999999"},
+		{name: "zero timestamp", timestamp: "0"},
+		{name: "negative timestamp", timestamp: "-1"},
+		{name: "invalid timestamp type", timestamp: `"invalid"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			originalTransport := http.DefaultTransport
+			originalSnapshot := sidequestSnapshot.Load()
+			t.Cleanup(func() {
+				http.DefaultTransport = originalTransport
+				sidequestSnapshot.Store(originalSnapshot)
+			})
+			http.DefaultTransport = sidequestTestTransport(func(*http.Request) (*http.Response, error) {
+				body := fmt.Sprintf(`{"updatedAt":%s,"enabled":true,"sidequestIPs":[],"responseTimeoutMs":100,"maxBodySizeBytes":4096}`, tt.timestamp)
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+			})
+			client := cloud.NewClient(&cloud.ClientConfig{APIEndpoint: "http://runtime.test", Token: "test-token"})
+			previous := &SidequestSnapshot{updatedAt: initial, client: client}
+			sidequestSnapshot.Store(previous)
+			refreshSidequest(context.Background(), client)
+			if tt.wantUpdate {
+				require.Equal(t, initial+1, sidequestSnapshot.Load().updatedAt)
+				require.True(t, sidequestSnapshot.Load().enabled)
+			} else {
+				require.Same(t, previous, sidequestSnapshot.Load())
+			}
+		})
+	}
 }
 
 func TestSidequestPolling(t *testing.T) {
