@@ -79,9 +79,9 @@ func (c *Client) sidequestRequest(ctx context.Context, method, route string, pay
 	}
 	var body io.Reader
 	if payload != nil {
-		data, err := json.Marshal(payload)
-		if err != nil {
-			return false, err
+		data, marshalErr := json.Marshal(payload)
+		if marshalErr != nil {
+			return false, marshalErr
 		}
 		// Don't attach GetBody: this POST must not be replayed by the transport.
 		body = io.NopCloser(bytes.NewReader(data))

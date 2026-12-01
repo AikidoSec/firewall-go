@@ -148,8 +148,8 @@ func sidequestFields(body *replayBody, contentType string, limit int, form *clou
 	var fields map[string]string
 	switch mediaType {
 	case "application/x-www-form-urlencoded":
-		values, err := url.ParseQuery(string(data))
-		if err != nil {
+		values, parseErr := url.ParseQuery(string(data))
+		if parseErr != nil {
 			return nil
 		}
 		fields = make(map[string]string, len(values))
