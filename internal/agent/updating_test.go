@@ -170,11 +170,14 @@ func TestStopPolling(t *testing.T) {
 	t.Run("does not panic when routines are nil", func(t *testing.T) {
 		originalHb := heartbeatRoutine
 		originalCp := configPollingRoutine
+		originalSq := sidequestPollingRoutine
 		heartbeatRoutine = nil
 		configPollingRoutine = nil
+		sidequestPollingRoutine = nil
 		t.Cleanup(func() {
 			heartbeatRoutine = originalHb
 			configPollingRoutine = originalCp
+			sidequestPollingRoutine = originalSq
 		})
 
 		assert.NotPanics(t, func() {

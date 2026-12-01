@@ -15,8 +15,9 @@ import (
 )
 
 var (
-	heartbeatRoutine     *polling.Routine
-	configPollingRoutine *polling.Routine
+	heartbeatRoutine        *polling.Routine
+	configPollingRoutine    *polling.Routine
+	sidequestPollingRoutine *polling.Routine
 
 	minHeartbeatIntervalInMS = 120000
 
@@ -35,7 +36,8 @@ const (
 	sseMaxBackoff      = 60 * time.Second
 	sseStableThreshold = 30 * time.Second
 
-	configRefreshThrottle = 9 * time.Second
+	configRefreshThrottle    = 9 * time.Second
+	sidequestRefreshInterval = 60 * time.Second
 )
 
 func startPolling() {
@@ -44,6 +46,13 @@ func startPolling() {
 
 	heartbeatRoutine = polling.Start(agentCtx, heartbeatInterval(), func() { sendHeartbeatEvent(agentCtx) })
 	configPollingRoutine = polling.Start(agentCtx, 1*time.Minute, refreshCloudConfig)
+	sidequestPollingRoutine = startSidequestPolling(agentCtx)
+}
+
+func startSidequestPolling(ctx context.Context) *polling.Routine {
+	return polling.Start(ctx, sidequestRefreshInterval, func() {
+		refreshSidequest(ctx, GetCloudClient())
+	})
 }
 
 func stopPolling() {
@@ -52,6 +61,9 @@ func stopPolling() {
 	}
 	if configPollingRoutine != nil {
 		configPollingRoutine.Stop()
+	}
+	if sidequestPollingRoutine != nil {
+		sidequestPollingRoutine.Stop()
 	}
 }
 
@@ -79,6 +91,7 @@ func runSSESubscription(ctx context.Context) {
 		err := client.SubscribeToConfigUpdates(ctx, func(configUpdatedAt int64) {
 			log.Info("Realtime config update received")
 			refreshCloudConfigIfNewer(configUpdatedAt)
+			refreshSidequest(ctx, client)
 		})
 		if ctx.Err() != nil {
 			return
@@ -157,7 +170,6 @@ func refreshCloudConfig() {
 	if client == nil {
 		return
 	}
-
 	// Check if cloud config has been updated
 	lastUpdatedAt := client.FetchConfigUpdatedAt()
 	if !lastUpdatedAt.After(config.GetCloudConfigUpdatedAt()) {

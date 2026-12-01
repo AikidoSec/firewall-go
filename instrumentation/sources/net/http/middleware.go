@@ -53,6 +53,10 @@ func Middleware(orig func(w http.ResponseWriter, r *http.Request)) func(w http.R
 			return
 		}
 
+		if zenhttp.TrySidequest(w, wrappedR, ip) {
+			return
+		}
+
 		// Wrap the ResponseWriter to capture the status code
 		recorder := &statusRecorder{
 			writer: w,
