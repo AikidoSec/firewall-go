@@ -8,7 +8,7 @@ replace github.com/AikidoSec/firewall-go => ../../../../
 
 require (
 	github.com/AikidoSec/firewall-go v1.2.15
-	github.com/labstack/echo/v4 v4.16.1
+	github.com/labstack/echo/v4 v4.16.3
 	github.com/stretchr/testify v1.11.1
 )
 
