@@ -39,7 +39,6 @@ type SidequestResponse struct {
 	Headers        map[string]string `json:"headers"`
 	Body           []byte            `json:"bodyBase64"`
 	ContinuationID string            `json:"continuationId"`
-	ChallengeHash  string            `json:"challengeHash"`
 	BodyFields     []string          `json:"bodyFields"`
 }
 

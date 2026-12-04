@@ -1,8 +1,6 @@
 package http
 
 import (
-	"crypto/sha256"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -37,7 +35,6 @@ func TestSidequestRequiresCompleteBody(t *testing.T) {
 
 			form := &cloud.SidequestResponse{
 				ContinuationID: "test-id", BodyFields: []string{"value"},
-				ChallengeHash: fmt.Sprintf("%x", sha256.Sum256([]byte("test-token"))),
 			}
 			fields := sidequestFields(body, "application/json", 4096, form)
 			if tt.complete {

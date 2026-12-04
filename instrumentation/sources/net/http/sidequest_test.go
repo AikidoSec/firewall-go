@@ -4,7 +4,6 @@ package http
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,14 +24,18 @@ import (
 func TestSidequest(t *testing.T) {
 	var lookups, submissions atomic.Int32
 	var handlerCalls int
-	var miss, slow atomic.Bool
+	var miss, slow, paced atomic.Bool
+	releaseSlow := make(chan struct{})
+	const responseTimeout = 400 * time.Millisecond
+	// Each cloud call fits the configured timeout, but together they exceed it.
+	const callLatency = 250 * time.Millisecond
 	const watched = "203.0.113.9"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "test-token", r.Header.Get("Authorization"))
 		assert.Equal(t, "firewall-go", r.Header.Get("X-Agent-Library"))
 		switch r.URL.Path {
 		case "/api/runtime/sidequest/config":
-			_, _ = io.WriteString(w, `{"updatedAt":1796040000000,"enabled":true,"sidequestIPs":["203.0.113.9"],"responseTimeoutMs":100,"maxBodySizeBytes":4096}`)
+			_, _ = fmt.Fprintf(w, `{"updatedAt":1796040000000,"enabled":true,"sidequestIPs":["203.0.113.9"],"responseTimeoutMs":%d,"maxBodySizeBytes":4096}`, responseTimeout.Milliseconds())
 		case "/api/runtime/sidequest/response":
 			lookups.Add(1)
 			var payload cloud.SidequestLookup
@@ -46,22 +49,36 @@ func TestSidequest(t *testing.T) {
 				return
 			}
 			if slow.Load() {
-				<-r.Context().Done()
+				select {
+				case <-r.Context().Done():
+				case <-releaseSlow:
+				}
 				return
 			}
-			_ = json.NewEncoder(w).Encode(cloud.SidequestResponse{Kind: "form", ChallengeHash: fmt.Sprintf("%x", sha256.Sum256([]byte("test-token"))), ContinuationID: "test-id", BodyFields: []string{"value"}})
+			if paced.Load() {
+				time.Sleep(callLatency)
+			}
+			_ = json.NewEncoder(w).Encode(cloud.SidequestResponse{Kind: "form", ContinuationID: "test-id", BodyFields: []string{"value", "challenge"}})
 		case "/api/runtime/sidequest/submit":
 			submissions.Add(1)
 			var payload cloud.SidequestSubmission
 			assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
-			assert.Equal(t, map[string]string{"value": "alpha"}, payload.BodyFields)
 			assert.Equal(t, "test-id", payload.ContinuationID)
+			if payload.BodyFields["challenge"] != "test-token" {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			assert.Equal(t, map[string]string{"value": "alpha", "challenge": "test-token"}, payload.BodyFields)
+			if paced.Load() {
+				time.Sleep(callLatency)
+			}
 			_ = json.NewEncoder(w).Encode(cloud.SidequestResponse{Kind: "decoy", Status: 200, Headers: map[string]string{"Content-Type": "text/plain"}, Body: []byte("test response")})
 		default:
 			_, _ = io.WriteString(w, `{}`)
 		}
 	}))
 	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(releaseSlow) })
 	previous := agent.GetCloudClient()
 	require.NoError(t, agent.Init(&aikido_types.EnvironmentConfigData{Endpoint: server.URL}, &aikido_types.AikidoConfigData{Token: "test-token"}))
 	t.Cleanup(func() {
@@ -104,16 +121,26 @@ func TestSidequest(t *testing.T) {
 	require.Equal(t, http.StatusCreated, call(form, formType, watched).Code)
 	slow.Store(false)
 
-	require.Equal(t, http.StatusCreated, call("challenge=bad&value=alpha", formType, watched).Code)
 	require.Equal(t, http.StatusCreated, call(`{"challenge":"test-token","value":"alpha","value":"beta"}`, "application/json", watched).Code)
 	require.Equal(t, http.StatusCreated, call(form+"&pad="+strings.Repeat("x", 4096), formType, watched).Code)
 	require.Zero(t, submissions.Load())
+	require.Equal(t, http.StatusCreated, call("challenge=bad&value=alpha", formType, watched).Code)
+	require.Equal(t, int32(1), submissions.Load(), "the server rejects the invalid challenge")
 
 	before := handlerCalls
 	result = call(form, formType, watched)
 	require.Equal(t, 200, result.Code)
 	require.Equal(t, "test response", result.Body.String())
 	require.Equal(t, "no-store", result.Header().Get("Cache-Control"))
-	require.Equal(t, int32(1), submissions.Load())
+	require.Equal(t, int32(2), submissions.Load())
 	require.Equal(t, before, handlerCalls, "a decoy must skip the app handler")
+
+	t.Run("lookup and submission each get the response timeout", func(t *testing.T) {
+		paced.Store(true)
+		resp := call(form, formType, watched)
+		require.Equal(t, http.StatusOK, resp.Code)
+		require.Equal(t, "test response", resp.Body.String())
+		require.Equal(t, int32(3), submissions.Load())
+		require.Equal(t, before, handlerCalls, "a decoy must skip the app handler")
+	})
 }

@@ -3,9 +3,6 @@ package http
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"mime"
@@ -76,27 +73,34 @@ func lookupSidequest(r *http.Request, ip string) *cloud.SidequestResponse {
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), cfg.Timeout)
-	defer cancel()
-
 	lookup := cloud.SidequestLookup{IPAddress: ip, Method: method, Path: path}
 	if reqCtx != nil {
 		lookup.UserID = reqCtx.GetUserID()
 	}
-	result := client.LookupSidequest(ctx, lookup)
-	if result == nil || ctx.Err() != nil {
+	lookupCtx, cancelLookup := context.WithTimeout(r.Context(), cfg.Timeout)
+	result := client.LookupSidequest(lookupCtx, lookup)
+	lookupErr := lookupCtx.Err()
+	cancelLookup()
+	if result == nil || lookupErr != nil {
 		return nil
 	}
 	if result.Kind == "form" && method == http.MethodPost && contentEncoding == "" {
 		fields := sidequestFields(body, contentType, cfg.MaxBodySize, result)
-		if fields == nil || ctx.Err() != nil {
+		if fields == nil || r.Context().Err() != nil {
 			return nil
 		}
-		result = client.SubmitSidequest(ctx, cloud.SidequestSubmission{
+		// A slow lookup must not eat into the time to receive the response
+		// from a submission that can already have updated the decoy state.
+		submitCtx, cancelSubmit := context.WithTimeout(r.Context(), cfg.Timeout)
+		defer cancelSubmit()
+		result = client.SubmitSidequest(submitCtx, cloud.SidequestSubmission{
 			IPAddress: ip, ContinuationID: result.ContinuationID, BodyFields: fields,
 		})
+		if submitCtx.Err() != nil {
+			return nil
+		}
 	}
-	if ctx.Err() != nil || result == nil || result.Kind != "decoy" || !validSidequestResponse(result) {
+	if r.Context().Err() != nil || result == nil || result.Kind != "decoy" || !validSidequestResponse(result) {
 		return nil
 	}
 	return result
@@ -165,15 +169,12 @@ func sidequestFields(body *replayBody, contentType string, limit int, form *clou
 		return nil
 	}
 
-	challenge := fields["challenge"]
-	expected, err := hex.DecodeString(form.ChallengeHash)
-	sum := sha256.Sum256([]byte(challenge))
-	if err != nil || challenge == "" || subtle.ConstantTimeCompare(sum[:], expected) != 1 {
+	if fields == nil {
 		return nil
 	}
 	allowed := make(map[string]string, len(form.BodyFields))
 	for _, name := range form.BodyFields {
-		if value, ok := fields[name]; ok && name != "challenge" {
+		if value, ok := fields[name]; ok {
 			allowed[name] = value
 		}
 	}
