@@ -22,7 +22,8 @@ func TryExtractBody(req *http.Request) any {
 
 	originalBody := req.Body
 	var buf bytes.Buffer
-	tee := io.TeeReader(originalBody, &buf)
+	tracked := &bodyReadTracker{Reader: originalBody}
+	tee := io.TeeReader(tracked, &buf)
 	bodyFromJSON := ExtractJSONFromReader(tee)
 
 	// Drain any remaining bytes to ensure full body is available in request.
@@ -30,7 +31,7 @@ func TryExtractBody(req *http.Request) any {
 	_, _ = io.Copy(io.Discard, tee)
 	body := buf.Bytes()
 
-	req.Body = &replayBody{Reader: bytes.NewReader(body), Closer: originalBody}
+	req.Body = &replayBody{Reader: bytes.NewReader(body), Closer: originalBody, complete: tracked.complete && !tracked.failed}
 	if len(body) == 0 {
 		// Outer middleware may have already parsed and consumed the body.
 		return copyParsedFormBody(req)
@@ -76,6 +77,25 @@ func copyParsedFormBody(req *http.Request) any {
 type replayBody struct {
 	io.Reader
 	io.Closer
+	complete bool
+}
+
+// Track errors during both JSON inspection and draining. A parser may consume
+// an error before the drain gets a chance to observe it.
+type bodyReadTracker struct {
+	io.Reader
+	complete bool
+	failed   bool
+}
+
+func (r *bodyReadTracker) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err == io.EOF {
+		r.complete = true
+	} else if err != nil {
+		r.failed = true
+	}
+	return n, err
 }
 
 // tryExtractFormBody attempts to extract form data (urlencoded or multipart)

@@ -75,6 +75,7 @@ func Init(environmentConfig *aikido_types.EnvironmentConfigData, aikidoConfig *a
 		SessionID:   cloud.NewSessionID(),
 	})
 	SetCloudClient(client)
+	go refreshSidequest(agentCtx, client)
 
 	go func() {
 		cloudConfig, err := client.SendStartEvent(getAgentInfo())
@@ -120,6 +121,7 @@ func AgentUninit(ctx context.Context) error {
 	sendHeartbeatEvent(ctx)
 
 	agentCancel()
+	sidequestSnapshot.Store(nil)
 	ratelimiting.Uninit()
 	stopPolling()
 	config.Uninit()

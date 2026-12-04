@@ -3,16 +3,56 @@
 package http_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	_ "github.com/AikidoSec/firewall-go/instrumentation"
+	"github.com/AikidoSec/firewall-go/internal/agent"
 	"github.com/AikidoSec/firewall-go/internal/request"
 	"github.com/AikidoSec/firewall-go/zen"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestServeMuxSidequestBeforeHandler(t *testing.T) {
+	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/runtime/sidequest/config":
+			_, _ = fmt.Fprint(w, `{"updatedAt":1796040000000,"enabled":true,"sidequestIPs":["203.0.113.9"],"responseTimeoutMs":100,"maxBodySizeBytes":4096}`)
+		case "/api/runtime/sidequest/response":
+			_, _ = fmt.Fprint(w, `{"kind":"decoy","status":200,"bodyBase64":"dGVzdCByZXNwb25zZQ=="}`)
+		default:
+			_, _ = fmt.Fprint(w, `{}`)
+		}
+	}))
+	t.Cleanup(cloud.Close)
+	t.Setenv("AIKIDO_TOKEN", "test-token")
+	t.Setenv("AIKIDO_ENDPOINT", cloud.URL)
+	require.NoError(t, zen.Protect())
+	require.Eventually(t, agent.HasSidequestIPs, time.Second, time.Millisecond)
+
+	for _, status := range []int{http.StatusOK, http.StatusNotFound, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			mux := http.NewServeMux()
+			handlerCalled := false
+			mux.HandleFunc("/test/resource", func(w http.ResponseWriter, r *http.Request) {
+				handlerCalled = true
+				w.WriteHeader(status)
+			})
+
+			r := httptest.NewRequest(http.MethodGet, "/test/resource", nil)
+			r.RemoteAddr = "203.0.113.9:1234"
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, r)
+			require.Equal(t, http.StatusOK, w.Code)
+			require.Equal(t, "test response", w.Body.String())
+			require.False(t, handlerCalled, "Sidequest must run before the app handler")
+		})
+	}
+}
 
 func TestServeMuxHandleFuncIsAutomaticallyInstrumented(t *testing.T) {
 	require.NoError(t, zen.Protect())
