@@ -118,7 +118,7 @@ func validSidequestResponse(result *cloud.SidequestResponse) bool {
 			return false
 		}
 		switch http.CanonicalHeaderKey(name) {
-		case "Content-Type", "Content-Disposition", "Retry-After", "Cache-Control", "X-Content-Type-Options":
+		case "Content-Type", "Content-Disposition", "Retry-After", "Cache-Control", "X-Content-Type-Options", "X-Robots-Tag":
 		case "Location":
 			// Decoy navigation must remain on this origin.
 			target, err := url.Parse(value)

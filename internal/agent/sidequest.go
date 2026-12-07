@@ -2,11 +2,18 @@ package agent
 
 import (
 	"context"
+	"maps"
 	"net/netip"
 	"sync/atomic"
 	"time"
 
 	"github.com/AikidoSec/firewall-go/internal/agent/cloud"
+)
+
+const (
+	sidequestConfigFetchTimeout = 5 * time.Second
+	sidequestMaxResponseTimeMs  = 1000
+	sidequestMaxBodySizeBytes   = 32 << 10
 )
 
 type SidequestSnapshot struct {
@@ -19,6 +26,44 @@ type SidequestSnapshot struct {
 }
 
 var sidequestSnapshot atomic.Pointer[SidequestSnapshot]
+
+func applySidequestIPsChanged(ctx context.Context, client *cloud.Client, change cloud.SidequestIPsChangedData) {
+	if change.UpdatedAt <= 0 || change.Added == nil || change.Removed == nil {
+		return
+	}
+	added, ok := parseSidequestIPs(change.Added)
+	if !ok {
+		return
+	}
+	removed, ok := parseSidequestIPs(change.Removed)
+	if !ok {
+		return
+	}
+	for ip := range removed {
+		if _, overlaps := added[ip]; overlaps {
+			return
+		}
+	}
+
+	for ctx.Err() == nil {
+		previous := sidequestSnapshot.Load()
+		// A delta cannot establish the initial config. Startup and polling install the snapshot.
+		if previous == nil || previous.client != client || previous.updatedAt >= change.UpdatedAt {
+			return
+		}
+		next := *previous
+		next.updatedAt = change.UpdatedAt
+		next.ips = make(map[netip.Addr]struct{}, len(previous.ips)+len(added))
+		maps.Copy(next.ips, previous.ips)
+		for ip := range removed {
+			delete(next.ips, ip)
+		}
+		maps.Copy(next.ips, added)
+		if sidequestSnapshot.CompareAndSwap(previous, &next) {
+			return
+		}
+	}
+}
 
 func HasSidequestIPs() bool {
 	snapshot := sidequestSnapshot.Load()
@@ -49,7 +94,7 @@ func refreshSidequest(ctx context.Context, client CloudClient) {
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, sidequestConfigFetchTimeout)
 	defer cancel()
 	cfg, err := sq.FetchSidequestConfig(ctx)
 	if err != nil || cfg == nil || ctx.Err() != nil {
@@ -59,22 +104,18 @@ func refreshSidequest(ctx context.Context, client CloudClient) {
 		return
 	}
 
+	ips, valid := parseSidequestIPs(cfg.IPs)
+	if !valid {
+		return
+	}
 	snapshot := &SidequestSnapshot{
 		updatedAt:   cfg.UpdatedAt,
 		client:      sq,
 		enabled:     cfg.Enabled,
-		ips:         make(map[netip.Addr]struct{}, len(cfg.IPs)),
-		Timeout:     time.Duration(min(cfg.ResponseTimeoutMs, 1000)) * time.Millisecond,
-		MaxBodySize: min(cfg.MaxBodySizeBytes, 32<<10),
+		ips:         ips,
+		Timeout:     time.Duration(min(cfg.ResponseTimeoutMs, sidequestMaxResponseTimeMs)) * time.Millisecond,
+		MaxBodySize: min(cfg.MaxBodySizeBytes, sidequestMaxBodySizeBytes),
 	}
-	for _, ip := range cfg.IPs {
-		addr, err := netip.ParseAddr(ip)
-		if err != nil || addr.Zone() != "" {
-			return
-		}
-		snapshot.ips[addr.Unmap()] = struct{}{}
-	}
-
 	for {
 		previous := sidequestSnapshot.Load()
 		if ctx.Err() != nil || (previous != nil && previous.client == sq && previous.updatedAt >= snapshot.updatedAt) {
@@ -84,4 +125,16 @@ func refreshSidequest(ctx context.Context, client CloudClient) {
 			return
 		}
 	}
+}
+
+func parseSidequestIPs(ips []string) (map[netip.Addr]struct{}, bool) {
+	parsed := make(map[netip.Addr]struct{}, len(ips))
+	for _, ip := range ips {
+		addr, err := netip.ParseAddr(ip)
+		if err != nil || addr.Zone() != "" {
+			return nil, false
+		}
+		parsed[addr.Unmap()] = struct{}{}
+	}
+	return parsed, true
 }

@@ -88,11 +88,19 @@ func runSSESubscription(ctx context.Context) {
 		}
 
 		connectedAt := time.Now()
-		err := client.SubscribeToConfigUpdates(ctx, func(configUpdatedAt int64) {
+		onConfigUpdated := func(configUpdatedAt int64) {
 			log.Info("Realtime config update received")
 			refreshCloudConfigIfNewer(configUpdatedAt)
 			refreshSidequest(ctx, client)
-		})
+		}
+		var err error
+		if sq, ok := client.(*cloud.Client); ok {
+			err = sq.SubscribeToRuntimeUpdates(ctx, onConfigUpdated, func(change cloud.SidequestIPsChangedData) {
+				applySidequestIPsChanged(ctx, sq, change)
+			})
+		} else {
+			err = client.SubscribeToConfigUpdates(ctx, onConfigUpdated)
+		}
 		if ctx.Err() != nil {
 			return
 		}

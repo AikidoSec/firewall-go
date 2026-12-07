@@ -43,6 +43,19 @@ func TestSidequest(t *testing.T) {
 				return
 			}
 			assert.Equal(t, watched, payload.IPAddress)
+			if payload.Method == http.MethodGet && payload.Path == "/_legacy/assets/migration-client.js.map" {
+				_ = json.NewEncoder(w).Encode(cloud.SidequestResponse{
+					Kind:   "decoy",
+					Status: http.StatusOK,
+					Headers: map[string]string{
+						"Content-Type":           "application/json; charset=utf-8",
+						"X-Content-Type-Options": "nosniff",
+						"X-Robots-Tag":           "noindex, nofollow",
+					},
+					Body: []byte(`{"version":3}`),
+				})
+				return
+			}
 			assert.Equal(t, "/test%2Fresource", payload.Path)
 			if miss.Load() {
 				w.WriteHeader(http.StatusNoContent)
@@ -142,5 +155,21 @@ func TestSidequest(t *testing.T) {
 		require.Equal(t, "test response", resp.Body.String())
 		require.Equal(t, int32(3), submissions.Load())
 		require.Equal(t, before, handlerCalls, "a decoy must skip the app handler")
+	})
+
+	t.Run("source map decoy forwards X-Robots-Tag", func(t *testing.T) {
+		appCalled := false
+		h := Middleware(func(w http.ResponseWriter, _ *http.Request) {
+			appCalled = true
+			w.WriteHeader(http.StatusNotFound)
+		})
+		r := httptest.NewRequest(http.MethodGet, "/_legacy/assets/migration-client.js.map", nil)
+		r.RemoteAddr = watched + ":1234"
+		w := httptest.NewRecorder()
+		h(w, r)
+		require.False(t, appCalled)
+		require.Equal(t, http.StatusOK, w.Code)
+		require.Equal(t, "noindex, nofollow", w.Header().Get("X-Robots-Tag"))
+		require.Equal(t, `{"version":3}`, w.Body.String())
 	})
 }

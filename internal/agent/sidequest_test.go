@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -57,6 +58,56 @@ func TestSidequestSnapshotTimestamp(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestApplySidequestIPsChanged(t *testing.T) {
+	const initial int64 = 1796040000000
+	client := &cloud.Client{}
+	removed := netip.MustParseAddr("192.0.2.1")
+	retained := netip.MustParseAddr("192.0.2.2")
+	added := netip.MustParseAddr("2001:db8::1")
+	previous := &SidequestSnapshot{
+		updatedAt: initial, client: client, enabled: true,
+		ips:     map[netip.Addr]struct{}{removed: {}, retained: {}},
+		Timeout: time.Second, MaxBodySize: 4096,
+	}
+	original := sidequestSnapshot.Swap(previous)
+	t.Cleanup(func() { sidequestSnapshot.Store(original) })
+	ctx := context.Background()
+
+	for _, change := range []cloud.SidequestIPsChangedData{
+		{Added: []string{added.String()}, Removed: []string{removed.String()}, UpdatedAt: initial - 1},
+		{Added: []string{added.String()}, Removed: []string{removed.String()}, UpdatedAt: initial},
+		{Added: []string{added.String()}, Removed: []string{"192.0.2.0/24"}, UpdatedAt: initial + 1},
+		{Added: []string{"192.0.2.1"}, Removed: []string{"::ffff:192.0.2.1"}, UpdatedAt: initial + 1},
+	} {
+		applySidequestIPsChanged(ctx, client, change)
+		require.Same(t, previous, sidequestSnapshot.Load())
+	}
+
+	change := cloud.SidequestIPsChangedData{
+		Added: []string{added.String()}, Removed: []string{"::ffff:192.0.2.1"}, UpdatedAt: initial + 1,
+	}
+	applySidequestIPsChanged(ctx, &cloud.Client{}, change)
+	require.Same(t, previous, sidequestSnapshot.Load())
+	applySidequestIPsChanged(ctx, client, change)
+	next := sidequestSnapshot.Load()
+	require.Equal(t, &SidequestSnapshot{
+		updatedAt: initial + 1, client: client, enabled: true,
+		ips:     map[netip.Addr]struct{}{added: {}, retained: {}},
+		Timeout: time.Second, MaxBodySize: 4096,
+	}, next)
+	require.Equal(t, map[netip.Addr]struct{}{removed: {}, retained: {}}, previous.ips)
+
+	applySidequestIPsChanged(ctx, client, cloud.SidequestIPsChangedData{
+		Added: []string{}, Removed: []string{}, UpdatedAt: initial + 2,
+	})
+	require.Equal(t, initial+2, sidequestSnapshot.Load().updatedAt)
+	require.Equal(t, next.ips, sidequestSnapshot.Load().ips)
+
+	sidequestSnapshot.Store(nil)
+	applySidequestIPsChanged(ctx, client, change)
+	require.Nil(t, sidequestSnapshot.Load())
 }
 
 func TestSidequestPolling(t *testing.T) {
