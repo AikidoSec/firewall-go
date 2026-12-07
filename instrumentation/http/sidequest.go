@@ -18,95 +18,107 @@ import (
 
 // TrySidequest serves a decoy before the app handler runs, if one is available.
 func TrySidequest(w http.ResponseWriter, r *http.Request, ip string) bool {
-	result := lookupSidequest(r, ip)
-	if result == nil {
-		return false
-	}
-
-	for name, value := range result.Headers {
-		w.Header().Set(name, value)
-	}
-	w.Header().Del("Content-Length")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(result.Status)
-	if r.Method != http.MethodHead && len(result.Body) != 0 {
-		_, _ = w.Write(result.Body)
-	}
-	return true
-}
-
-func lookupSidequest(r *http.Request, ip string) *cloud.SidequestResponse {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodPost {
-		return nil
-	}
 	cfg, client := agent.SidequestForIP(ip)
-	if cfg == nil || r.URL == nil || request.IsBypassed(r.Context()) || r.Header.Get("Upgrade") != "" {
-		return nil
-	}
-	for _, name := range []string{"Range", "If-Range", "If-Match", "If-None-Match", "If-Modified-Since", "If-Unmodified-Since"} {
-		if r.Header.Get(name) != "" {
-			return nil
-		}
-	}
-	reqCtx := request.GetContext(r.Context())
-	if reqCtx != nil && endpoints.IsForceProtectionOff(reqCtx.Method, reqCtx.Route) {
-		return nil
-	}
-
-	method := r.Method
-	if method == http.MethodPost && r.ContentLength > int64(cfg.MaxBodySize) {
-		return nil
+	if cfg == nil || !shouldTrySidequest(r, cfg.MaxBodySize) {
+		return false
 	}
 
 	path := r.URL.EscapedPath()
 	if strings.HasPrefix(r.RequestURI, "/") {
 		path, _, _ = strings.Cut(r.RequestURI, "?")
 	}
-	contentType := r.Header.Get("Content-Type")
-	contentEncoding := r.Header.Get("Content-Encoding")
-	// TryExtractBody already captured these bytes while inspecting the request.
-	// ReadAt below never moves the reader the app receives.
-	body, _ := r.Body.(*replayBody)
-	if method == http.MethodPost && body != nil {
-		if reader, ok := body.Reader.(*bytes.Reader); !ok || !body.complete || reader.Size() > int64(cfg.MaxBodySize) {
-			return nil
-		}
-	}
 
-	lookup := cloud.SidequestLookup{IPAddress: ip, Method: method, Path: path}
-	if reqCtx != nil {
-		lookup.UserID = reqCtx.GetUserID()
+	decoyRequest := cloud.SidequestDecoyRequest{IPAddress: ip, Method: r.Method, Path: path}
+	if reqCtx := request.GetContext(r.Context()); reqCtx != nil {
+		decoyRequest.UserID = reqCtx.GetUserID()
 	}
 	lookupCtx, cancelLookup := context.WithTimeout(r.Context(), cfg.Timeout)
-	result := client.LookupSidequest(lookupCtx, lookup)
+	action := client.GetSidequestDecoy(lookupCtx, decoyRequest)
 	lookupErr := lookupCtx.Err()
 	cancelLookup()
-	if result == nil || lookupErr != nil {
-		return nil
+	if action == nil || lookupErr != nil {
+		return false
 	}
-	if result.Kind == "form" && method == http.MethodPost && contentEncoding == "" {
-		fields := sidequestFields(body, contentType, cfg.MaxBodySize, result)
-		if fields == nil || r.Context().Err() != nil {
-			return nil
-		}
-		// A slow lookup must not eat into the time to receive the response
-		// from a submission that can already have updated the decoy state.
-		submitCtx, cancelSubmit := context.WithTimeout(r.Context(), cfg.Timeout)
-		defer cancelSubmit()
-		result = client.SubmitSidequest(submitCtx, cloud.SidequestSubmission{
-			IPAddress: ip, ContinuationID: result.ContinuationID, BodyFields: fields,
-		})
-		if submitCtx.Err() != nil {
-			return nil
-		}
+
+	switch action.Kind {
+	case "decoy":
+		return sendDecoy(w, r, action)
+	case "form":
+		return submitFormAndServeDecoy(w, r, client, ip, cfg, action)
+	default:
+		return false
 	}
-	if r.Context().Err() != nil || result == nil || result.Kind != "decoy" || !validSidequestResponse(result) {
-		return nil
-	}
-	return result
 }
 
-func validSidequestResponse(result *cloud.SidequestResponse) bool {
+func shouldTrySidequest(r *http.Request, maxBodySize int) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodPost:
+	default:
+		return false
+	}
+	if r.URL == nil || request.IsBypassed(r.Context()) || r.Header.Get("Upgrade") != "" {
+		return false
+	}
+	for _, name := range []string{"Range", "If-Range", "If-Match", "If-None-Match", "If-Modified-Since", "If-Unmodified-Since"} {
+		if r.Header.Get(name) != "" {
+			return false
+		}
+	}
+	if reqCtx := request.GetContext(r.Context()); reqCtx != nil && endpoints.IsForceProtectionOff(reqCtx.Method, reqCtx.Route) {
+		return false
+	}
+	if r.Method == http.MethodPost {
+		if r.ContentLength > int64(maxBodySize) {
+			return false
+		}
+		if body, ok := r.Body.(*replayBody); ok && body != nil {
+			if reader, ok := body.Reader.(*bytes.Reader); !ok || !body.complete || reader.Size() > int64(maxBodySize) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func submitFormAndServeDecoy(w http.ResponseWriter, r *http.Request, client *cloud.Client, ip string, cfg *agent.SidequestSnapshot, form *cloud.SidequestAction) bool {
+	if r.Method != http.MethodPost || r.Header.Get("Content-Encoding") != "" || form.ContinuationID == "" {
+		return false
+	}
+	fields := extractFormFields(r, cfg.MaxBodySize, form.BodyFields)
+	if fields == nil || r.Context().Err() != nil {
+		return false
+	}
+
+	// A slow lookup must not eat into the time to receive the response
+	// from a submission that can already have updated the decoy state.
+	submitCtx, cancelSubmit := context.WithTimeout(r.Context(), cfg.Timeout)
+	defer cancelSubmit()
+	nextAction := client.SubmitSidequestForm(submitCtx, cloud.SidequestFormSubmission{
+		IPAddress: ip, ContinuationID: form.ContinuationID, BodyFields: fields,
+	})
+	if submitCtx.Err() != nil {
+		return false
+	}
+	return sendDecoy(w, r, nextAction)
+}
+
+func sendDecoy(w http.ResponseWriter, r *http.Request, decoy *cloud.SidequestAction) bool {
+	if r.Context().Err() != nil || decoy == nil || decoy.Kind != "decoy" || !validDecoy(decoy) {
+		return false
+	}
+	for name, value := range decoy.Headers {
+		w.Header().Set(name, value)
+	}
+	w.Header().Del("Content-Length")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(decoy.Status)
+	if r.Method != http.MethodHead && len(decoy.Body) != 0 {
+		_, _ = w.Write(decoy.Body)
+	}
+	return true
+}
+
+func validDecoy(result *cloud.SidequestAction) bool {
 	if result.Status < 200 || result.Status > 599 {
 		return false
 	}
@@ -132,8 +144,11 @@ func validSidequestResponse(result *cloud.SidequestResponse) bool {
 	return true
 }
 
-func sidequestFields(body *replayBody, contentType string, limit int, form *cloud.SidequestResponse) map[string]string {
-	if body == nil || !body.complete || form.ContinuationID == "" {
+func extractFormFields(r *http.Request, limit int, allowedFields []string) map[string]string {
+	// TryExtractBody already captured these bytes during inspection.
+	// ReadAt never moves the reader the app receives if Sidequest falls through.
+	body, _ := r.Body.(*replayBody)
+	if body == nil || !body.complete {
 		return nil
 	}
 	reader, ok := body.Reader.(*bytes.Reader)
@@ -144,7 +159,7 @@ func sidequestFields(body *replayBody, contentType string, limit int, form *clou
 	if _, err := reader.ReadAt(data, 0); err != nil {
 		return nil
 	}
-	mediaType, _, err := mime.ParseMediaType(contentType)
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil {
 		return nil
 	}
@@ -172,8 +187,8 @@ func sidequestFields(body *replayBody, contentType string, limit int, form *clou
 	if fields == nil {
 		return nil
 	}
-	allowed := make(map[string]string, len(form.BodyFields))
-	for _, name := range form.BodyFields {
+	allowed := make(map[string]string, len(allowedFields))
+	for _, name := range allowedFields {
 		if value, ok := fields[name]; ok {
 			allowed[name] = value
 		}

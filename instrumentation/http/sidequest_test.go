@@ -8,7 +8,6 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/AikidoSec/firewall-go/internal/agent/cloud"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,15 +27,13 @@ func TestSidequestRequiresCompleteBody(t *testing.T) {
 				reader = io.MultiReader(reader, iotest.ErrReader(tt.readErr))
 			}
 			r := httptest.NewRequest(http.MethodPost, "/test", reader)
+			r.Header.Set("Content-Type", "application/json")
 			TryExtractBody(r)
 			body, ok := r.Body.(*replayBody)
 			require.True(t, ok)
 			require.Equal(t, tt.complete, body.complete)
 
-			form := &cloud.SidequestResponse{
-				ContinuationID: "test-id", BodyFields: []string{"value"},
-			}
-			fields := sidequestFields(body, "application/json", 4096, form)
+			fields := extractFormFields(r, 4096, []string{"value"})
 			if tt.complete {
 				require.Equal(t, map[string]string{"value": "alpha"}, fields)
 			} else {

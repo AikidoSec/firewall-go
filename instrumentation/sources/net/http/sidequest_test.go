@@ -38,13 +38,13 @@ func TestSidequest(t *testing.T) {
 			_, _ = fmt.Fprintf(w, `{"updatedAt":1796040000000,"enabled":true,"sidequestIPs":["203.0.113.9"],"responseTimeoutMs":%d,"maxBodySizeBytes":4096}`, responseTimeout.Milliseconds())
 		case "/api/runtime/sidequest/response":
 			lookups.Add(1)
-			var payload cloud.SidequestLookup
+			var payload cloud.SidequestDecoyRequest
 			if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload)) {
 				return
 			}
 			assert.Equal(t, watched, payload.IPAddress)
 			if payload.Method == http.MethodGet && payload.Path == "/_legacy/assets/migration-client.js.map" {
-				_ = json.NewEncoder(w).Encode(cloud.SidequestResponse{
+				_ = json.NewEncoder(w).Encode(cloud.SidequestAction{
 					Kind:   "decoy",
 					Status: http.StatusOK,
 					Headers: map[string]string{
@@ -71,10 +71,10 @@ func TestSidequest(t *testing.T) {
 			if paced.Load() {
 				time.Sleep(callLatency)
 			}
-			_ = json.NewEncoder(w).Encode(cloud.SidequestResponse{Kind: "form", ContinuationID: "test-id", BodyFields: []string{"value", "challenge"}})
+			_ = json.NewEncoder(w).Encode(cloud.SidequestAction{Kind: "form", ContinuationID: "test-id", BodyFields: []string{"value", "challenge"}})
 		case "/api/runtime/sidequest/submit":
 			submissions.Add(1)
-			var payload cloud.SidequestSubmission
+			var payload cloud.SidequestFormSubmission
 			assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
 			assert.Equal(t, "test-id", payload.ContinuationID)
 			if payload.BodyFields["challenge"] != "test-token" {
@@ -85,7 +85,7 @@ func TestSidequest(t *testing.T) {
 			if paced.Load() {
 				time.Sleep(callLatency)
 			}
-			_ = json.NewEncoder(w).Encode(cloud.SidequestResponse{Kind: "decoy", Status: 200, Headers: map[string]string{"Content-Type": "text/plain"}, Body: []byte("test response")})
+			_ = json.NewEncoder(w).Encode(cloud.SidequestAction{Kind: "decoy", Status: 200, Headers: map[string]string{"Content-Type": "text/plain"}, Body: []byte("test response")})
 		default:
 			_, _ = io.WriteString(w, `{}`)
 		}

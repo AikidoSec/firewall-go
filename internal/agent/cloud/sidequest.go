@@ -20,20 +20,21 @@ type SidequestConfig struct {
 	MaxBodySizeBytes  int      `json:"maxBodySizeBytes"`
 }
 
-type SidequestLookup struct {
+type SidequestDecoyRequest struct {
 	IPAddress string `json:"ipAddress"`
 	UserID    string `json:"userId,omitempty"`
 	Method    string `json:"method"`
 	Path      string `json:"path"`
 }
 
-type SidequestSubmission struct {
+type SidequestFormSubmission struct {
 	IPAddress      string            `json:"ipAddress"`
 	ContinuationID string            `json:"continuationId"`
 	BodyFields     map[string]string `json:"bodyFields"`
 }
 
-type SidequestResponse struct {
+// SidequestAction is either a decoy to serve or a request for fields from a form.
+type SidequestAction struct {
 	Kind           string            `json:"kind"`
 	Status         int               `json:"status"`
 	Headers        map[string]string `json:"headers"`
@@ -51,16 +52,16 @@ func (c *Client) FetchSidequestConfig(ctx context.Context) (*SidequestConfig, er
 	return &cfg, nil
 }
 
-func (c *Client) LookupSidequest(ctx context.Context, lookup SidequestLookup) *SidequestResponse {
-	return c.sidequestResponse(ctx, "response", lookup)
+func (c *Client) GetSidequestDecoy(ctx context.Context, request SidequestDecoyRequest) *SidequestAction {
+	return c.sidequestAction(ctx, "response", request)
 }
 
-func (c *Client) SubmitSidequest(ctx context.Context, submission SidequestSubmission) *SidequestResponse {
-	return c.sidequestResponse(ctx, "submit", submission)
+func (c *Client) SubmitSidequestForm(ctx context.Context, submission SidequestFormSubmission) *SidequestAction {
+	return c.sidequestAction(ctx, "submit", submission)
 }
 
-func (c *Client) sidequestResponse(ctx context.Context, route string, payload any) *SidequestResponse {
-	var result SidequestResponse
+func (c *Client) sidequestAction(ctx context.Context, route string, payload any) *SidequestAction {
+	var result SidequestAction
 	found, err := c.sidequestRequest(ctx, http.MethodPost, route, payload, &result)
 	if !found || err != nil {
 		return nil
