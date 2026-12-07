@@ -51,7 +51,8 @@ func GetMiddleware() echo.MiddlewareFunc {
 			}
 			writer := c.Response()
 			response, unwrapErr := echo.UnwrapResponse(writer)
-			if (unwrapErr != nil || !response.Committed) && http.TrySidequest(writer, c.Request(), ip) {
+			canTrySidequest := unwrapErr != nil || !response.Committed
+			if canTrySidequest && http.TrySidequest(writer, c.Request(), ip) {
 				return nil
 			}
 
