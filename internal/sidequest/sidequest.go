@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 
 	"github.com/AikidoSec/firewall-go/internal/agent"
 	"github.com/AikidoSec/firewall-go/internal/agent/cloud"
@@ -24,12 +25,29 @@ type Request struct {
 	ReadBody func(limit int) []byte
 }
 
-// Resolve returns a validated decoy, if any, and whether a lookup was attempted.
+// Keep the counter process-wide so config refreshes don't reset occupied slots.
+var inflightRequests atomic.Int64
+
+func tryReserveSlot(limit int) bool {
+	for current := inflightRequests.Load(); current < int64(limit); current = inflightRequests.Load() {
+		if inflightRequests.CompareAndSwap(current, current+1) {
+			return true
+		}
+	}
+	return false
+}
+
+// Resolve returns a validated decoy, if any, and whether downstream middleware
+// should skip Sidequest for this request.
 func Resolve(ctx context.Context, r Request) (*cloud.SidequestAction, bool) {
 	cfg, client := agent.SidequestForIP(r.IP)
 	if cfg == nil || !shouldTrySidequest(ctx) {
 		return nil, false
 	}
+	if !tryReserveSlot(cfg.MaxInflightRequests) {
+		return nil, true
+	}
+	defer inflightRequests.Add(-1)
 
 	decoyRequest := cloud.SidequestDecoyRequest{IPAddress: r.IP, Method: r.Method, Path: r.Path}
 	if reqCtx := request.GetContext(ctx); reqCtx != nil {

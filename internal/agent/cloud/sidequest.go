@@ -13,11 +13,12 @@ import (
 const sidequestRoute = "/api/runtime/sidequest/"
 
 type SidequestConfig struct {
-	UpdatedAt         int64    `json:"updatedAt"` // Unix milliseconds, unlike configUpdatedAt (seconds).
-	Enabled           bool     `json:"enabled"`
-	IPs               []string `json:"sidequestIPs"`
-	ResponseTimeoutMs int      `json:"responseTimeoutMs"`
-	MaxBodySizeBytes  int      `json:"maxBodySizeBytes"`
+	UpdatedAt           int64    `json:"updatedAt"` // Unix milliseconds, unlike configUpdatedAt (seconds).
+	Enabled             bool     `json:"enabled"`
+	IPs                 []string `json:"sidequestIPs"`
+	ResponseTimeoutMs   int      `json:"responseTimeoutMs"`
+	MaxBodySizeBytes    int      `json:"maxBodySizeBytes"`
+	MaxInflightRequests int      `json:"maxInflightRequests"`
 }
 
 type SidequestDecoyRequest struct {

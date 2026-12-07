@@ -22,11 +22,12 @@ func (f sidequestTestTransport) RoundTrip(r *http.Request) (*http.Response, erro
 	return f(r)
 }
 
-func TestSidequestSnapshotTimestamp(t *testing.T) {
+func TestSidequestSnapshotRefresh(t *testing.T) {
 	const initial int64 = 1796040000000
 	for _, tt := range []struct {
 		name       string
 		timestamp  string
+		limitJSON  string
 		wantUpdate bool
 	}{
 		{name: "newer milliseconds", timestamp: "1796040000001", wantUpdate: true},
@@ -35,6 +36,11 @@ func TestSidequestSnapshotTimestamp(t *testing.T) {
 		{name: "zero timestamp", timestamp: "0"},
 		{name: "negative timestamp", timestamp: "-1"},
 		{name: "invalid timestamp type", timestamp: `"invalid"`},
+		{name: "missing inflight limit", timestamp: "1796040000001", limitJSON: " "},
+		{name: "zero inflight limit", timestamp: "1796040000001", limitJSON: `,"maxInflightRequests":0`},
+		{name: "negative inflight limit", timestamp: "1796040000001", limitJSON: `,"maxInflightRequests":-1`},
+		{name: "fractional inflight limit", timestamp: "1796040000001", limitJSON: `,"maxInflightRequests":1.5`},
+		{name: "string inflight limit", timestamp: "1796040000001", limitJSON: `,"maxInflightRequests":"100"`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			originalTransport := http.DefaultTransport
@@ -43,17 +49,22 @@ func TestSidequestSnapshotTimestamp(t *testing.T) {
 				http.DefaultTransport = originalTransport
 				sidequestSnapshot.Store(originalSnapshot)
 			})
+			limitJSON := tt.limitJSON
+			if limitJSON == "" {
+				limitJSON = `,"maxInflightRequests":100`
+			}
 			http.DefaultTransport = sidequestTestTransport(func(*http.Request) (*http.Response, error) {
-				body := fmt.Sprintf(`{"updatedAt":%s,"enabled":true,"sidequestIPs":[],"responseTimeoutMs":100,"maxBodySizeBytes":4096}`, tt.timestamp)
+				body := fmt.Sprintf(`{"updatedAt":%s,"enabled":true,"sidequestIPs":[],"responseTimeoutMs":100,"maxBodySizeBytes":4096%s}`, tt.timestamp, limitJSON)
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 			})
 			client := cloud.NewClient(&cloud.ClientConfig{APIEndpoint: "http://runtime.test", Token: "test-token"})
-			previous := &SidequestSnapshot{updatedAt: initial, client: client}
+			previous := &SidequestSnapshot{updatedAt: initial, client: client, MaxInflightRequests: 10}
 			sidequestSnapshot.Store(previous)
 			refreshSidequest(context.Background(), client)
 			if tt.wantUpdate {
 				require.Equal(t, initial+1, sidequestSnapshot.Load().updatedAt)
 				require.True(t, sidequestSnapshot.Load().enabled)
+				require.Equal(t, 100, sidequestSnapshot.Load().MaxInflightRequests)
 			} else {
 				require.Same(t, previous, sidequestSnapshot.Load())
 			}
@@ -70,7 +81,7 @@ func TestApplySidequestIPsChanged(t *testing.T) {
 	previous := &SidequestSnapshot{
 		updatedAt: initial, client: client, enabled: true,
 		ips:     map[netip.Addr]struct{}{removed: {}, retained: {}},
-		Timeout: time.Second, MaxBodySize: 4096,
+		Timeout: time.Second, MaxBodySize: 4096, MaxInflightRequests: 100,
 	}
 	original := sidequestSnapshot.Swap(previous)
 	t.Cleanup(func() { sidequestSnapshot.Store(original) })
@@ -96,7 +107,7 @@ func TestApplySidequestIPsChanged(t *testing.T) {
 	require.Equal(t, &SidequestSnapshot{
 		updatedAt: initial + 1, client: client, enabled: true,
 		ips:     map[netip.Addr]struct{}{added: {}, retained: {}},
-		Timeout: time.Second, MaxBodySize: 4096,
+		Timeout: time.Second, MaxBodySize: 4096, MaxInflightRequests: 100,
 	}, next)
 	require.Equal(t, map[netip.Addr]struct{}{removed: {}, retained: {}}, previous.ips)
 
@@ -147,7 +158,7 @@ data: {"added":["192.0.2.3"],"removed":[],"updatedAt":102}
 				}
 			case "/api/runtime/sidequest/config":
 				refreshes = append(refreshes, connections)
-				body = `{"updatedAt":100,"enabled":true,"sidequestIPs":["192.0.2.1"],"responseTimeoutMs":100,"maxBodySizeBytes":4096}`
+				body = `{"updatedAt":100,"enabled":true,"sidequestIPs":["192.0.2.1"],"responseTimeoutMs":100,"maxBodySizeBytes":4096,"maxInflightRequests":100}`
 			default:
 				return nil, fmt.Errorf("unexpected request path: %s", r.URL.Path)
 			}
