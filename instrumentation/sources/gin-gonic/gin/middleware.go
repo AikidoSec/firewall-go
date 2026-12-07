@@ -43,9 +43,15 @@ func GetMiddleware() gin.HandlerFunc {
 		c.Request = c.Request.WithContext(reqCtx)
 
 		// Write a response using Gin :
-		res := zenhttp.OnInitRequest(c)
+		res := zenhttp.OnInitRequest(reqCtx)
 		if res != nil {
 			c.String(res.StatusCode, res.Message)
+			c.Abort()
+			return
+		}
+
+		if !c.Writer.Written() && zenhttp.TrySidequest(c.Writer, c.Request, ip) {
+			c.Writer.WriteHeaderNow()
 			c.Abort()
 			return
 		}

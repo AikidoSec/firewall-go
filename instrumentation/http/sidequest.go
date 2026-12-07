@@ -16,12 +16,19 @@ import (
 	"github.com/AikidoSec/firewall-go/internal/request"
 )
 
+type triedSidequestKey struct{}
+
 // TrySidequest serves a decoy before the app handler runs, if one is available.
 func TrySidequest(w http.ResponseWriter, r *http.Request, ip string) bool {
+	if r.Context().Value(triedSidequestKey{}) != nil {
+		return false
+	}
 	cfg, client := agent.SidequestForIP(ip)
 	if cfg == nil || !shouldTrySidequest(r, cfg.MaxBodySize) {
 		return false
 	}
+	// Carry the attempt into downstream instrumentation even if it sets its own firewall context.
+	*r = *r.WithContext(context.WithValue(r.Context(), triedSidequestKey{}, true))
 
 	path := r.URL.EscapedPath()
 	if strings.HasPrefix(r.RequestURI, "/") {

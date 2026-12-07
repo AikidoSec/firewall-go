@@ -16,6 +16,7 @@ import (
 	"time"
 
 	zengin "github.com/AikidoSec/firewall-go/instrumentation/sources/gin-gonic/gin"
+	zennethttp "github.com/AikidoSec/firewall-go/instrumentation/sources/net/http"
 	"github.com/AikidoSec/firewall-go/internal/agent"
 	"github.com/AikidoSec/firewall-go/internal/agent/aikido_types"
 	"github.com/AikidoSec/firewall-go/internal/agent/config"
@@ -37,6 +38,19 @@ func TestMain(m *testing.M) {
 
 	config.SetZenLoaded(original)
 	os.Exit(code)
+}
+
+func TestSidequest(t *testing.T) {
+	testutil.TestSidequestMiddleware(t, func(app http.Handler) http.Handler {
+		router := gin.New()
+		router.Use(zengin.GetMiddleware())
+		// Exercise a miss through a second HTTP source on the same request.
+		nested := zennethttp.WrapHandler(app)
+		for _, path := range []string{"/decoy", "/miss", "/blocked"} {
+			router.POST(path, func(c *gin.Context) { nested.ServeHTTP(c.Writer, c.Request) })
+		}
+		return router
+	})
 }
 
 func TestMiddlewareAddsContext(t *testing.T) {
