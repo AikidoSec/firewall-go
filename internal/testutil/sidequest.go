@@ -94,7 +94,12 @@ func testSidequestRequests(t *testing.T, serve func(*http.Request) (*http.Respon
 	})
 	require.Eventually(t, agent.HasSidequestIPs, time.Second, time.Millisecond)
 
-	call := func(path, body string) (*http.Response, string) {
+	type response struct {
+		status int
+		header http.Header
+		body   string
+	}
+	call := func(path, body string) response {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		r.RemoteAddr = watchedIP + ":1234"
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -104,45 +109,45 @@ func testSidequestRequests(t *testing.T, serve func(*http.Request) (*http.Respon
 		defer resp.Body.Close() //nolint:errcheck // Test response body.
 		data, err := io.ReadAll(resp.Body)
 		require.NoError(t, err)
-		return resp, string(data)
+		return response{status: resp.StatusCode, header: resp.Header, body: string(data)}
 	}
 
 	const form = "value=original&extra=ignored"
-	decoy, body := call("/decoy", form)
-	require.Equal(t, http.StatusAccepted, decoy.StatusCode)
-	require.Equal(t, "decoy", body)
-	require.Equal(t, "no-store", decoy.Header.Get("Cache-Control"))
+	decoy := call("/decoy", form)
+	require.Equal(t, http.StatusAccepted, decoy.status)
+	require.Equal(t, "decoy", decoy.body)
+	require.Equal(t, "no-store", decoy.header.Get("Cache-Control"))
 	require.EqualValues(t, 1, lookups.Load())
 
 	if streaming {
-		fallback, body := call("/form", form)
-		require.Equal(t, http.StatusOK, fallback.StatusCode)
-		require.Equal(t, form, body)
+		fallback := call("/form", form)
+		require.Equal(t, http.StatusOK, fallback.status)
+		require.Equal(t, form, fallback.body)
 		require.EqualValues(t, 2, lookups.Load(), "streaming forms should still get a lookup")
 		require.Zero(t, submissions.Load(), "streaming forms must not be submitted")
 		return
 	}
 
-	miss, body := call("/miss", form)
-	require.Equal(t, http.StatusOK, miss.StatusCode)
-	require.Equal(t, form, body)
+	miss := call("/miss", form)
+	require.Equal(t, http.StatusOK, miss.status)
+	require.Equal(t, form, miss.body)
 	require.EqualValues(t, 2, lookups.Load(), "a miss must not trigger a second lookup in nested middleware")
 
-	continuation, body := call("/form?value=ignored", form)
-	require.Equal(t, http.StatusCreated, continuation.StatusCode)
-	require.Equal(t, "decoy", body)
+	continuation := call("/form?value=ignored", form)
+	require.Equal(t, http.StatusCreated, continuation.status)
+	require.Equal(t, "decoy", continuation.body)
 	require.EqualValues(t, 1, submissions.Load())
 
 	const duplicate = "value=original&value=duplicate"
-	miss, body = call("/form", duplicate)
-	require.Equal(t, http.StatusOK, miss.StatusCode)
-	require.Equal(t, duplicate, body)
+	miss = call("/form", duplicate)
+	require.Equal(t, http.StatusOK, miss.status)
+	require.Equal(t, duplicate, miss.body)
 	require.EqualValues(t, 1, submissions.Load(), "ambiguous form data must not be submitted")
 
 	oversized := "value=" + strings.Repeat("x", 4096)
-	miss, body = call("/form", oversized)
-	require.Equal(t, http.StatusOK, miss.StatusCode)
-	require.Equal(t, oversized, body)
+	miss = call("/form", oversized)
+	require.Equal(t, http.StatusOK, miss.status)
+	require.Equal(t, oversized, miss.body)
 	require.EqualValues(t, 4, lookups.Load(), "oversized requests must not reach Sidequest")
 
 	block := true
@@ -152,7 +157,7 @@ func testSidequestRequests(t *testing.T, serve func(*http.Request) (*http.Respon
 	t.Cleanup(func() {
 		config.UpdateServiceConfig(&aikido_types.CloudConfigData{}, &aikido_types.ListsConfigData{})
 	})
-	blocked, _ := call("/blocked", form)
-	require.Equal(t, http.StatusForbidden, blocked.StatusCode)
+	blocked := call("/blocked", form)
+	require.Equal(t, http.StatusForbidden, blocked.status)
 	require.EqualValues(t, 4, lookups.Load(), "blocked requests must not reach Sidequest")
 }
