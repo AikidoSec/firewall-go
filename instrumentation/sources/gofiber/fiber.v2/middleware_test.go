@@ -46,6 +46,17 @@ func newTestApp() *fiber.App {
 	return fiber.New(fiber.Config{ProxyHeader: fiber.HeaderXForwardedFor})
 }
 
+func TestSidequest(t *testing.T) {
+	app := newTestApp()
+	app.Use(zenfiber.GetMiddleware(), zenfiber.GetMiddleware())
+	for _, path := range []string{"/decoy", "/miss", "/form", "/blocked"} {
+		app.Post(path, func(c *fiber.Ctx) error { return c.Send(c.BodyRaw()) })
+	}
+	testutil.TestSidequestRequests(t, func(r *http.Request) (*http.Response, error) {
+		return app.Test(r)
+	})
+}
+
 // Route patterns and params need the resolver that zen-go injects into fiber,
 // which is absent here; see integration_test.go for the instrumented behaviour.
 // Uninstrumented, the route falls back to the request path and params are unset.

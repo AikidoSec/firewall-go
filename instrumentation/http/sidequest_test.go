@@ -33,11 +33,11 @@ func TestSidequestRequiresCompleteBody(t *testing.T) {
 			require.True(t, ok)
 			require.Equal(t, tt.complete, body.complete)
 
-			fields := extractFormFields(r, 4096, []string{"value"})
+			raw := readSidequestBody(r, 4096)
 			if tt.complete {
-				require.Equal(t, map[string]string{"value": "alpha"}, fields)
+				require.Equal(t, data, string(raw))
 			} else {
-				require.Nil(t, fields, "a read error consumed during inspection must prevent submission")
+				require.Nil(t, raw, "a read error consumed during inspection must prevent submission")
 			}
 
 			replayed, err := io.ReadAll(r.Body)

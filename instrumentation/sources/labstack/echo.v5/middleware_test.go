@@ -30,7 +30,7 @@ func TestSidequest(t *testing.T) {
 	testutil.TestSidequestMiddleware(t, func(app http.Handler) http.Handler {
 		e := echo.New()
 		e.Use(zenecho.GetMiddleware())
-		for _, path := range []string{"/decoy", "/miss", "/blocked"} {
+		for _, path := range []string{"/decoy", "/miss", "/form", "/blocked"} {
 			e.POST(path, echo.WrapHandler(app))
 		}
 		return e

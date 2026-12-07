@@ -13,16 +13,33 @@ import (
 
 	"github.com/AikidoSec/firewall-go/internal/agent"
 	"github.com/AikidoSec/firewall-go/internal/agent/aikido_types"
+	"github.com/AikidoSec/firewall-go/internal/agent/cloud"
 	"github.com/AikidoSec/firewall-go/internal/agent/config"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 // TestSidequestMiddleware checks the middleware's decoy and fallthrough paths.
-// wrap must route POST requests for /decoy, /miss and /blocked to the app.
+// wrap must route POST requests for /decoy, /miss, /form and /blocked to the app.
 func TestSidequestMiddleware(t *testing.T, wrap func(http.Handler) http.Handler) {
 	t.Helper()
+	handler := wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := io.Copy(w, r.Body)
+		require.NoError(t, err)
+	}))
+	TestSidequestRequests(t, func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w.Result(), nil
+	})
+}
+
+// TestSidequestRequests exercises a framework's middleware through its test client.
+// On fallback the test app must echo the original request body.
+func TestSidequestRequests(t *testing.T, serve func(*http.Request) (*http.Response, error)) {
+	t.Helper()
 	const watchedIP = "203.0.113.9"
-	var lookups atomic.Int32
+	var lookups, submissions atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/runtime/sidequest/config":
@@ -34,11 +51,24 @@ func TestSidequestMiddleware(t *testing.T, wrap func(http.Handler) http.Handler)
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			if query.Path != "/decoy" {
+			switch query.Path {
+			case "/decoy":
+				_, _ = io.WriteString(w, `{"kind":"decoy","status":202,"bodyBase64":"ZGVjb3k="}`)
+			case "/form":
+				_, _ = io.WriteString(w, `{"kind":"form","continuationId":"test-id","bodyFields":["value"]}`)
+			default:
 				w.WriteHeader(http.StatusNoContent)
+			}
+		case "/api/runtime/sidequest/submit":
+			submissions.Add(1)
+			var payload cloud.SidequestFormSubmission
+			if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload)) {
+				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			_, _ = io.WriteString(w, `{"kind":"decoy","status":202,"bodyBase64":"ZGVjb3k="}`)
+			assert.Equal(t, "test-id", payload.ContinuationID)
+			assert.Equal(t, map[string]string{"value": "original"}, payload.BodyFields)
+			_, _ = io.WriteString(w, `{"kind":"decoy","status":201,"bodyBase64":"ZGVjb3k="}`)
 		default:
 			_, _ = io.WriteString(w, `{}`)
 		}
@@ -52,33 +82,47 @@ func TestSidequestMiddleware(t *testing.T, wrap func(http.Handler) http.Handler)
 	})
 	require.Eventually(t, agent.HasSidequestIPs, time.Second, time.Millisecond)
 
-	appCalls := 0
-	handler := wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		appCalls++
-		_, err := io.Copy(w, r.Body)
-		require.NoError(t, err)
-	}))
-	call := func(path string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader("value=original"))
+	call := func(path, body string) (*http.Response, string) {
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		r.RemoteAddr = watchedIP + ":1234"
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		return w
+		r.Header.Set("X-Forwarded-For", watchedIP)
+		resp, err := serve(r)
+		require.NoError(t, err)
+		defer resp.Body.Close() //nolint:errcheck // Test response body.
+		data, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp, string(data)
 	}
 
-	decoy := call("/decoy")
-	require.Equal(t, http.StatusAccepted, decoy.Code)
-	require.Equal(t, "decoy", decoy.Body.String())
-	require.Equal(t, "no-store", decoy.Header().Get("Cache-Control"))
-	require.Zero(t, appCalls)
+	const form = "value=original&extra=ignored"
+	decoy, body := call("/decoy", form)
+	require.Equal(t, http.StatusAccepted, decoy.StatusCode)
+	require.Equal(t, "decoy", body)
+	require.Equal(t, "no-store", decoy.Header.Get("Cache-Control"))
 	require.EqualValues(t, 1, lookups.Load())
 
-	miss := call("/miss")
-	require.Equal(t, http.StatusOK, miss.Code)
-	require.Equal(t, "value=original", miss.Body.String())
-	require.Equal(t, 1, appCalls)
+	miss, body := call("/miss", form)
+	require.Equal(t, http.StatusOK, miss.StatusCode)
+	require.Equal(t, form, body)
 	require.EqualValues(t, 2, lookups.Load(), "a miss must not trigger a second lookup in nested middleware")
+
+	continuation, body := call("/form?value=ignored", form)
+	require.Equal(t, http.StatusCreated, continuation.StatusCode)
+	require.Equal(t, "decoy", body)
+	require.EqualValues(t, 1, submissions.Load())
+
+	const duplicate = "value=original&value=duplicate"
+	miss, body = call("/form", duplicate)
+	require.Equal(t, http.StatusOK, miss.StatusCode)
+	require.Equal(t, duplicate, body)
+	require.EqualValues(t, 1, submissions.Load(), "ambiguous form data must not be submitted")
+
+	oversized := "value=" + strings.Repeat("x", 4096)
+	miss, body = call("/form", oversized)
+	require.Equal(t, http.StatusOK, miss.StatusCode)
+	require.Equal(t, oversized, body)
+	require.EqualValues(t, 4, lookups.Load(), "oversized requests must not reach Sidequest")
 
 	block := true
 	config.UpdateServiceConfig(&aikido_types.CloudConfigData{Block: &block}, &aikido_types.ListsConfigData{
@@ -87,7 +131,7 @@ func TestSidequestMiddleware(t *testing.T, wrap func(http.Handler) http.Handler)
 	t.Cleanup(func() {
 		config.UpdateServiceConfig(&aikido_types.CloudConfigData{}, &aikido_types.ListsConfigData{})
 	})
-	require.Equal(t, http.StatusForbidden, call("/blocked").Code)
-	require.Equal(t, 1, appCalls)
-	require.EqualValues(t, 2, lookups.Load(), "blocked requests must not reach Sidequest")
+	blocked, _ := call("/blocked", form)
+	require.Equal(t, http.StatusForbidden, blocked.StatusCode)
+	require.EqualValues(t, 4, lookups.Load(), "blocked requests must not reach Sidequest")
 }

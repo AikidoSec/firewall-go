@@ -46,7 +46,7 @@ func TestSidequest(t *testing.T) {
 		router.Use(zengin.GetMiddleware())
 		// Exercise a miss through a second HTTP source on the same request.
 		nested := zennethttp.WrapHandler(app)
-		for _, path := range []string{"/decoy", "/miss", "/blocked"} {
+		for _, path := range []string{"/decoy", "/miss", "/form", "/blocked"} {
 			router.POST(path, func(c *gin.Context) { nested.ServeHTTP(c.Writer, c.Request) })
 		}
 		return router
