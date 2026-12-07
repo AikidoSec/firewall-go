@@ -79,11 +79,19 @@ func GetMiddleware() fiber.Handler {
 
 func trySidequest(c *fiber.Ctx, ip string, streamingPost bool) (bool, error) {
 	req := c.Request()
+	bodySize := req.Header.ContentLength()
+	if c.Method() == fiber.MethodPost && bodySize < 0 {
+		// Only measure buffered bytes; Body can drain a stream or serialize multipart data.
+		if req.IsBodyStream() || len(req.Header.MultipartFormBoundary()) != 0 {
+			return false, nil
+		}
+		bodySize = len(req.Body())
+	}
 	path, _, _ := strings.Cut(c.OriginalURL(), "?")
 	sqRequest := sidequest.Request{
 		IP: ip, Method: c.Method(), Path: path,
 		Header:   func(name string) string { return c.Get(name) },
-		BodySize: int64(req.Header.ContentLength()),
+		BodySize: int64(bodySize),
 	}
 	if !streamingPost {
 		sqRequest.ReadBody = func(limit int) []byte {

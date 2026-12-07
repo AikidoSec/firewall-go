@@ -125,6 +125,12 @@ func testSidequestRequests(t *testing.T, serve func(*http.Request) (*http.Respon
 		require.Equal(t, form, fallback.body)
 		require.EqualValues(t, 2, lookups.Load(), "streaming forms should still get a lookup")
 		require.Zero(t, submissions.Load(), "streaming forms must not be submitted")
+
+		oversized := "value=" + strings.Repeat("x", 4096)
+		fallback = call("/decoy", oversized)
+		require.Equal(t, http.StatusOK, fallback.status)
+		require.Equal(t, oversized, fallback.body)
+		require.EqualValues(t, 2, lookups.Load(), "oversized streams must not reach Sidequest")
 		return
 	}
 

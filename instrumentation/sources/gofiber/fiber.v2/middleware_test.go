@@ -62,7 +62,7 @@ func TestSidequestStreamingPost(t *testing.T) {
 	app.Use(func(c *fiber.Ctx) error {
 		// Present a stream to Zen without relying on Fiber's wire-level thresholds.
 		body := bytes.Clone(c.BodyRaw())
-		c.Request().SetBodyStream(bytes.NewReader(body), len(body))
+		c.Request().SetBodyStream(bytes.NewReader(body), -1)
 		return c.Next()
 	}, zenfiber.GetMiddleware())
 	for _, path := range []string{"/decoy", "/form"} {
