@@ -63,6 +63,22 @@ func TestSidequest(t *testing.T) {
 	})
 }
 
+func TestSidequestStreamingPost(t *testing.T) {
+	app := newTestApp()
+	app.Use(func(c fiber.Ctx) error {
+		// Present a stream to Zen without relying on Fiber's wire-level thresholds.
+		body := bytes.Clone(c.BodyRaw())
+		c.Request().SetBodyStream(bytes.NewReader(body), len(body))
+		return c.Next()
+	}, zenfiber.GetMiddleware())
+	for _, path := range []string{"/decoy", "/form"} {
+		app.Post(path, func(c fiber.Ctx) error { return c.Send(c.BodyRaw()) })
+	}
+	testutil.TestSidequestStreamingRequests(t, func(r *http.Request) (*http.Response, error) {
+		return app.Test(r)
+	})
+}
+
 // Route patterns and params need the resolver that zen-go injects into fiber,
 // which is absent here; see integration_test.go for the instrumented behaviour.
 // Uninstrumented, the route falls back to the request path and params are unset.

@@ -38,6 +38,18 @@ func TestSidequestMiddleware(t *testing.T, wrap func(http.Handler) http.Handler)
 // On fallback the test app must echo the original request body.
 func TestSidequestRequests(t *testing.T, serve func(*http.Request) (*http.Response, error)) {
 	t.Helper()
+	testSidequestRequests(t, serve, false)
+}
+
+// TestSidequestStreamingRequests checks direct decoys and form fallthrough.
+// serve must present the body as a stream to the middleware and echo it on fallthrough.
+func TestSidequestStreamingRequests(t *testing.T, serve func(*http.Request) (*http.Response, error)) {
+	t.Helper()
+	testSidequestRequests(t, serve, true)
+}
+
+func testSidequestRequests(t *testing.T, serve func(*http.Request) (*http.Response, error), streaming bool) {
+	t.Helper()
 	const watchedIP = "203.0.113.9"
 	var lookups, submissions atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +113,15 @@ func TestSidequestRequests(t *testing.T, serve func(*http.Request) (*http.Respon
 	require.Equal(t, "decoy", body)
 	require.Equal(t, "no-store", decoy.Header.Get("Cache-Control"))
 	require.EqualValues(t, 1, lookups.Load())
+
+	if streaming {
+		fallback, body := call("/form", form)
+		require.Equal(t, http.StatusOK, fallback.StatusCode)
+		require.Equal(t, form, body)
+		require.EqualValues(t, 2, lookups.Load(), "streaming forms should still get a lookup")
+		require.Zero(t, submissions.Load(), "streaming forms must not be submitted")
+		return
+	}
 
 	miss, body := call("/miss", form)
 	require.Equal(t, http.StatusOK, miss.StatusCode)
