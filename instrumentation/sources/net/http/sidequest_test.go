@@ -96,10 +96,11 @@ func TestSidequestLookupTimeout(t *testing.T) {
 	require.Equal(t, "value=original", w.Body.String())
 }
 
-func TestSidequestFormSubmissionGetsSeparateTimeout(t *testing.T) {
+func TestSidequestLookupAndFormSubmissionShareTimeout(t *testing.T) {
 	const timeout = 500 * time.Millisecond
 	// Each call fits in one timeout, but the two calls together don't.
 	const latency = 300 * time.Millisecond
+	submitted := make(chan struct{}, 1)
 	startSidequestBackend(t, timeout, func(w http.ResponseWriter, r *http.Request) {
 		var payload cloud.SidequestDecoyRequest
 		assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
@@ -112,12 +113,19 @@ func TestSidequestFormSubmissionGetsSeparateTimeout(t *testing.T) {
 		assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
 		assert.Equal(t, "test-id", payload.ContinuationID)
 		assert.Equal(t, map[string]string{"value": "alpha"}, payload.BodyFields)
+		submitted <- struct{}{}
 		time.Sleep(latency)
 		_, _ = io.WriteString(w, `{"kind":"decoy","status":200,"bodyBase64":"ZGVjb3k="}`)
 	})
-	w := requestSidequest(t, http.MethodPost, "/test%2Fresource?value=ignored", watchedSidequestIP, "value=alpha&extra=ignored")
-	require.Equal(t, http.StatusOK, w.Code)
-	require.Equal(t, "decoy", w.Body.String())
+	const body = "value=alpha&extra=ignored"
+	w := requestSidequest(t, http.MethodPost, "/test%2Fresource?value=ignored", watchedSidequestIP, body)
+	select {
+	case <-submitted:
+	default:
+		t.Fatal("expected the form submission to use the remaining time")
+	}
+	require.Equal(t, http.StatusNotFound, w.Code)
+	require.Equal(t, body, w.Body.String())
 }
 
 func TestSidequestForwardsRobotsHeader(t *testing.T) {

@@ -35,18 +35,18 @@ func Resolve(ctx context.Context, r Request) (*cloud.SidequestAction, bool) {
 	if reqCtx := request.GetContext(ctx); reqCtx != nil {
 		decoyRequest.UserID = reqCtx.GetUserID()
 	}
-	lookupCtx, cancelLookup := context.WithTimeout(ctx, cfg.Timeout)
-	action := client.GetSidequestDecoy(lookupCtx, decoyRequest)
-	lookupErr := lookupCtx.Err()
-	cancelLookup()
-	if action == nil || lookupErr != nil {
+	// The lookup and any form submission share one response deadline.
+	sidequestCtx, cancel := context.WithTimeout(ctx, cfg.Timeout)
+	defer cancel()
+	action := client.GetSidequestDecoy(sidequestCtx, decoyRequest)
+	if action == nil || sidequestCtx.Err() != nil {
 		return nil, true
 	}
 
 	if action.Kind == "form" {
-		action = submitForm(ctx, r, client, cfg, action)
+		action = submitForm(sidequestCtx, r, client, cfg.MaxBodySize, action)
 	}
-	if ctx.Err() != nil || action == nil || action.Kind != "decoy" || !validDecoy(action) {
+	if action == nil || action.Kind != "decoy" || !validDecoy(action) || sidequestCtx.Err() != nil {
 		return nil, true
 	}
 	return action, true
@@ -72,7 +72,7 @@ func shouldTrySidequest(ctx context.Context, r Request, maxBodySize int) bool {
 	return r.Method != http.MethodPost || r.BodySize <= int64(maxBodySize)
 }
 
-func submitForm(ctx context.Context, r Request, client *cloud.Client, cfg *agent.SidequestSnapshot, form *cloud.SidequestAction) *cloud.SidequestAction {
+func submitForm(ctx context.Context, r Request, client *cloud.Client, maxBodySize int, form *cloud.SidequestAction) *cloud.SidequestAction {
 	if r.Method != http.MethodPost || r.Header("Content-Encoding") != "" || form.ContinuationID == "" || r.ReadBody == nil {
 		return nil
 	}
@@ -80,8 +80,8 @@ func submitForm(ctx context.Context, r Request, client *cloud.Client, cfg *agent
 	if err != nil || (mediaType != "application/x-www-form-urlencoded" && mediaType != "application/json") {
 		return nil
 	}
-	body := r.ReadBody(cfg.MaxBodySize)
-	if len(body) == 0 || len(body) > cfg.MaxBodySize {
+	body := r.ReadBody(maxBodySize)
+	if len(body) == 0 || len(body) > maxBodySize {
 		return nil
 	}
 	fields := extractFormFields(body, mediaType, form.BodyFields)
@@ -89,17 +89,9 @@ func submitForm(ctx context.Context, r Request, client *cloud.Client, cfg *agent
 		return nil
 	}
 
-	// A slow lookup must not eat into the time to receive the response
-	// from a submission that can already have updated the decoy state.
-	submitCtx, cancelSubmit := context.WithTimeout(ctx, cfg.Timeout)
-	defer cancelSubmit()
-	nextAction := client.SubmitSidequestForm(submitCtx, cloud.SidequestFormSubmission{
+	return client.SubmitSidequestForm(ctx, cloud.SidequestFormSubmission{
 		IPAddress: r.IP, ContinuationID: form.ContinuationID, BodyFields: fields,
 	})
-	if submitCtx.Err() != nil {
-		return nil
-	}
-	return nextAction
 }
 
 func validDecoy(result *cloud.SidequestAction) bool {
