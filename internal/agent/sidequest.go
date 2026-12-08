@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"maps"
+	"math"
 	"net/netip"
 	"sync/atomic"
 	"time"
@@ -10,11 +11,7 @@ import (
 	"github.com/AikidoSec/firewall-go/internal/agent/cloud"
 )
 
-const (
-	sidequestConfigFetchTimeout = 5 * time.Second
-	sidequestMaxResponseTimeMs  = 1000
-	sidequestMaxBodySizeBytes   = 32 << 10
-)
+const sidequestConfigFetchTimeout = 5 * time.Second
 
 type SidequestSnapshot struct {
 	updatedAt   int64
@@ -100,7 +97,8 @@ func refreshSidequest(ctx context.Context, client CloudClient) {
 	if err != nil || cfg == nil || ctx.Err() != nil {
 		return
 	}
-	if cfg.UpdatedAt <= 0 || cfg.ResponseTimeoutMs <= 0 || cfg.MaxBodySizeBytes <= 0 {
+	if cfg.UpdatedAt <= 0 || cfg.ResponseTimeoutMs <= 0 || cfg.MaxBodySizeBytes <= 0 ||
+		int64(cfg.ResponseTimeoutMs) > math.MaxInt64/int64(time.Millisecond) {
 		return
 	}
 
@@ -113,8 +111,8 @@ func refreshSidequest(ctx context.Context, client CloudClient) {
 		client:      sq,
 		enabled:     cfg.Enabled,
 		ips:         ips,
-		Timeout:     time.Duration(min(cfg.ResponseTimeoutMs, sidequestMaxResponseTimeMs)) * time.Millisecond,
-		MaxBodySize: min(cfg.MaxBodySizeBytes, sidequestMaxBodySizeBytes),
+		Timeout:     time.Duration(cfg.ResponseTimeoutMs) * time.Millisecond,
+		MaxBodySize: cfg.MaxBodySizeBytes,
 	}
 	for {
 		previous := sidequestSnapshot.Load()

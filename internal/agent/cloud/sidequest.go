@@ -28,9 +28,9 @@ type SidequestDecoyRequest struct {
 }
 
 type SidequestFormSubmission struct {
-	IPAddress      string            `json:"ipAddress"`
-	ContinuationID string            `json:"continuationId"`
-	BodyFields     map[string]string `json:"bodyFields"`
+	IPAddress      string         `json:"ipAddress"`
+	ContinuationID string         `json:"continuationId"`
+	BodyFields     map[string]any `json:"bodyFields"`
 }
 
 // SidequestAction is either a decoy to serve or a request for fields from a form.

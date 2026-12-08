@@ -106,7 +106,7 @@ func TestSidequestFormSubmissionWithPatch(t *testing.T) {
 		var payload cloud.SidequestFormSubmission
 		assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
 		assert.Equal(t, "test-id", payload.ContinuationID)
-		assert.Equal(t, map[string]string{"value": "original"}, payload.BodyFields)
+		assert.Equal(t, map[string]any{"value": "original"}, payload.BodyFields)
 		_, _ = io.WriteString(w, `{"kind":"decoy","status":202}`)
 	})
 	w := requestSidequest(t, http.MethodPatch, "/test", watchedSidequestIP, "value=original&extra=ignored")
@@ -129,7 +129,7 @@ func TestSidequestLookupAndFormSubmissionShareTimeout(t *testing.T) {
 		var payload cloud.SidequestFormSubmission
 		assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
 		assert.Equal(t, "test-id", payload.ContinuationID)
-		assert.Equal(t, map[string]string{"value": "alpha"}, payload.BodyFields)
+		assert.Equal(t, map[string]any{"value": "alpha"}, payload.BodyFields)
 		submitted <- struct{}{}
 		time.Sleep(latency)
 		_, _ = io.WriteString(w, `{"kind":"decoy","status":200,"bodyBase64":"ZGVjb3k="}`)

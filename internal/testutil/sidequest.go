@@ -79,7 +79,7 @@ func testSidequestRequests(t *testing.T, serve func(*http.Request) (*http.Respon
 				return
 			}
 			assert.Equal(t, "test-id", payload.ContinuationID)
-			assert.Equal(t, map[string]string{"value": "original"}, payload.BodyFields)
+			assert.Equal(t, map[string]any{"value": "original"}, payload.BodyFields)
 			_, _ = io.WriteString(w, `{"kind":"decoy","status":201,"bodyBase64":"ZGVjb3k="}`)
 		default:
 			_, _ = io.WriteString(w, `{}`)

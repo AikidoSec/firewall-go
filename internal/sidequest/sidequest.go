@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
@@ -26,7 +27,7 @@ type Request struct {
 // Resolve returns a validated decoy, if any, and whether a lookup was attempted.
 func Resolve(ctx context.Context, r Request) (*cloud.SidequestAction, bool) {
 	cfg, client := agent.SidequestForIP(r.IP)
-	if cfg == nil || !shouldTrySidequest(ctx, r) {
+	if cfg == nil || !shouldTrySidequest(ctx) {
 		return nil, false
 	}
 
@@ -51,14 +52,9 @@ func Resolve(ctx context.Context, r Request) (*cloud.SidequestAction, bool) {
 	return action, true
 }
 
-func shouldTrySidequest(ctx context.Context, r Request) bool {
-	if request.IsBypassed(ctx) || r.Header("Upgrade") != "" {
+func shouldTrySidequest(ctx context.Context) bool {
+	if request.IsBypassed(ctx) {
 		return false
-	}
-	for _, name := range []string{"Range", "If-Range", "If-Match", "If-None-Match", "If-Modified-Since", "If-Unmodified-Since"} {
-		if r.Header(name) != "" {
-			return false
-		}
 	}
 	if reqCtx := request.GetContext(ctx); reqCtx != nil && endpoints.IsForceProtectionOff(reqCtx.Method, reqCtx.Route) {
 		return false
@@ -114,15 +110,15 @@ func validDecoy(result *cloud.SidequestAction) bool {
 	return true
 }
 
-func extractFormFields(data []byte, mediaType string, allowedFields []string) map[string]string {
-	var fields map[string]string
+func extractFormFields(data []byte, mediaType string, allowedFields []string) map[string]any {
+	var fields map[string]any
 	switch mediaType {
 	case "application/x-www-form-urlencoded":
 		values, parseErr := url.ParseQuery(string(data))
 		if parseErr != nil {
 			return nil
 		}
-		fields = make(map[string]string, len(values))
+		fields = make(map[string]any, len(values))
 		for name, value := range values {
 			if len(value) != 1 {
 				return nil
@@ -138,38 +134,27 @@ func extractFormFields(data []byte, mediaType string, allowedFields []string) ma
 	if fields == nil {
 		return nil
 	}
-	allowed := make(map[string]string, len(allowedFields))
+	allowed := make(map[string]any, len(allowedFields))
 	for _, name := range allowedFields {
-		if value, ok := fields[name]; ok {
+		switch value := fields[name].(type) {
+		case string, bool:
 			allowed[name] = value
+		case json.Number:
+			const maxSafeInteger = 1<<53 - 1
+			n, err := value.Float64()
+			if err == nil && !math.IsInf(n, 0) && (math.Trunc(n) != n || math.Abs(n) <= maxSafeInteger) {
+				allowed[name] = n
+			}
 		}
 	}
 	return allowed
 }
 
-func sidequestJSONFields(data []byte) map[string]string {
+func sidequestJSONFields(data []byte) map[string]any {
 	decoder := json.NewDecoder(bytes.NewReader(data))
-	if start, err := decoder.Token(); err != nil || start != json.Delim('{') {
-		return nil
-	}
-	seen := make(map[string]bool)
-	fields := make(map[string]string)
-	for decoder.More() {
-		key, err := decoder.Token()
-		name, ok := key.(string)
-		if err != nil || !ok || seen[name] {
-			return nil
-		}
-		seen[name] = true
-		var value any
-		if err := decoder.Decode(&value); err != nil {
-			return nil
-		}
-		if text, ok := value.(string); ok {
-			fields[name] = text
-		}
-	}
-	if end, err := decoder.Token(); err != nil || end != json.Delim('}') || decoder.Decode(new(any)) != io.EOF {
+	decoder.UseNumber() // One overflowing number must not invalidate the entire form.
+	var fields map[string]any
+	if err := decoder.Decode(&fields); err != nil || decoder.Decode(new(any)) != io.EOF {
 		return nil
 	}
 	return fields
