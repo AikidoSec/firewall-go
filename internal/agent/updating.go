@@ -70,6 +70,7 @@ func stopPolling() {
 // runSSESubscription reconnects with exponential backoff and jitter until ctx is cancelled.
 func runSSESubscription(ctx context.Context) {
 	backoff := sseInitialBackoff
+	var lastSidequestRefreshAttemptAt time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -91,11 +92,23 @@ func runSSESubscription(ctx context.Context) {
 		onConfigUpdated := func(configUpdatedAt int64) {
 			log.Info("Realtime config update received")
 			refreshCloudConfigIfNewer(configUpdatedAt)
-			refreshSidequest(ctx, client)
 		}
 		var err error
 		if sq, ok := client.(*cloud.Client); ok {
-			err = sq.SubscribeToRuntimeUpdates(ctx, onConfigUpdated, func(change cloud.SidequestIPsChangedData) {
+			err = sq.SubscribeToRuntimeUpdates(ctx, func(configUpdatedAt int64) {
+				onConfigUpdated(configUpdatedAt)
+
+				// Add throttling for SSE refreshes of sidequest config
+				now := time.Now()
+				if now.Sub(lastSidequestRefreshAttemptAt) < configRefreshThrottle {
+					log.Debug("SSE Sidequest config refresh ignored by refresh throttle")
+					return
+				}
+
+				lastSidequestRefreshAttemptAt = now
+				refreshSidequest(ctx, sq)
+			}, func(change cloud.SidequestIPsChangedData) {
+				// IP changes are incremental; skipping one would lose updates.
 				applySidequestIPsChanged(ctx, sq, change)
 			})
 		} else {

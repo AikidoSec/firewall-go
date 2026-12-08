@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/AikidoSec/firewall-go/internal/agent/cloud"
+	"github.com/AikidoSec/firewall-go/internal/agent/config"
 	"github.com/stretchr/testify/require"
 )
 
@@ -108,6 +109,64 @@ func TestApplySidequestIPsChanged(t *testing.T) {
 	sidequestSnapshot.Store(nil)
 	applySidequestIPsChanged(ctx, client, change)
 	require.Nil(t, sidequestSnapshot.Load())
+}
+
+func TestSidequestSSERefreshThrottle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		originalClient := GetCloudClient()
+		originalTransport := http.DefaultTransport
+		originalSnapshot := sidequestSnapshot.Swap(nil)
+		t.Cleanup(func() {
+			SetCloudClient(originalClient)
+			http.DefaultTransport = originalTransport
+			sidequestSnapshot.Store(originalSnapshot)
+		})
+
+		// Sidequest can refresh even when the main config version hasn't changed.
+		configEvent := fmt.Sprintf("event: config-updated\ndata: {\"configUpdatedAt\":%d}\n\n", config.GetCloudConfigUpdatedAt().UnixMilli())
+		connections := 0
+		var refreshes []int
+		http.DefaultTransport = sidequestTestTransport(func(r *http.Request) (*http.Response, error) {
+			status, body := http.StatusOK, ""
+			switch r.URL.Path {
+			case "/api/runtime/stream":
+				connections++
+				switch connections {
+				case 1:
+					body = configEvent + configEvent + `event: sidequest-ips-changed
+data: {"added":["192.0.2.2"],"removed":["192.0.2.1"],"updatedAt":101}
+
+event: sidequest-ips-changed
+data: {"added":["192.0.2.3"],"removed":[],"updatedAt":102}
+
+`
+				case 2, 3:
+					body = configEvent
+				default:
+					status = http.StatusForbidden
+				}
+			case "/api/runtime/sidequest/config":
+				refreshes = append(refreshes, connections)
+				body = `{"updatedAt":100,"enabled":true,"sidequestIPs":["192.0.2.1"],"responseTimeoutMs":100,"maxBodySizeBytes":4096}`
+			default:
+				return nil, fmt.Errorf("unexpected request path: %s", r.URL.Path)
+			}
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+		})
+		SetCloudClient(cloud.NewClient(&cloud.ClientConfig{APIEndpoint: "http://runtime.test", Token: "test-token"}))
+
+		runSSESubscription(context.Background())
+
+		// The first reconnect is within the throttle window; the second is after it.
+		require.Equal(t, []int{1, 3}, refreshes)
+		snapshot := sidequestSnapshot.Load()
+		require.NotNil(t, snapshot)
+		require.EqualValues(t, 102, snapshot.updatedAt)
+		require.Equal(t, map[netip.Addr]struct{}{
+			netip.MustParseAddr("192.0.2.2"): {},
+			netip.MustParseAddr("192.0.2.3"): {},
+		}, snapshot.ips)
+	})
 }
 
 func TestSidequestPolling(t *testing.T) {
