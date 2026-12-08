@@ -19,7 +19,6 @@ import (
 type Request struct {
 	IP, Method, Path string
 	Header           func(string) string
-	BodySize         int64
 	// ReadBody returns the complete raw body up to limit without consuming it.
 	ReadBody func(limit int) []byte
 }
@@ -27,7 +26,7 @@ type Request struct {
 // Resolve returns a validated decoy, if any, and whether a lookup was attempted.
 func Resolve(ctx context.Context, r Request) (*cloud.SidequestAction, bool) {
 	cfg, client := agent.SidequestForIP(r.IP)
-	if cfg == nil || !shouldTrySidequest(ctx, r, cfg.MaxBodySize) {
+	if cfg == nil || !shouldTrySidequest(ctx, r) {
 		return nil, false
 	}
 
@@ -52,12 +51,7 @@ func Resolve(ctx context.Context, r Request) (*cloud.SidequestAction, bool) {
 	return action, true
 }
 
-func shouldTrySidequest(ctx context.Context, r Request, maxBodySize int) bool {
-	switch r.Method {
-	case http.MethodGet, http.MethodHead, http.MethodPost:
-	default:
-		return false
-	}
+func shouldTrySidequest(ctx context.Context, r Request) bool {
 	if request.IsBypassed(ctx) || r.Header("Upgrade") != "" {
 		return false
 	}
@@ -69,11 +63,11 @@ func shouldTrySidequest(ctx context.Context, r Request, maxBodySize int) bool {
 	if reqCtx := request.GetContext(ctx); reqCtx != nil && endpoints.IsForceProtectionOff(reqCtx.Method, reqCtx.Route) {
 		return false
 	}
-	return r.Method != http.MethodPost || r.BodySize <= int64(maxBodySize)
+	return true
 }
 
 func submitForm(ctx context.Context, r Request, client *cloud.Client, maxBodySize int, form *cloud.SidequestAction) *cloud.SidequestAction {
-	if r.Method != http.MethodPost || r.Header("Content-Encoding") != "" || form.ContinuationID == "" || r.ReadBody == nil {
+	if r.Header("Content-Encoding") != "" || form.ContinuationID == "" || r.ReadBody == nil {
 		return nil
 	}
 	mediaType, _, err := mime.ParseMediaType(r.Header("Content-Type"))

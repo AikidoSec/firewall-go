@@ -96,6 +96,23 @@ func TestSidequestLookupTimeout(t *testing.T) {
 	require.Equal(t, "value=original", w.Body.String())
 }
 
+func TestSidequestFormSubmissionWithPatch(t *testing.T) {
+	startSidequestBackend(t, 500*time.Millisecond, func(w http.ResponseWriter, r *http.Request) {
+		var payload cloud.SidequestDecoyRequest
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+		assert.Equal(t, http.MethodPatch, payload.Method)
+		_, _ = io.WriteString(w, `{"kind":"form","continuationId":"test-id","bodyFields":["value"]}`)
+	}, func(w http.ResponseWriter, r *http.Request) {
+		var payload cloud.SidequestFormSubmission
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+		assert.Equal(t, "test-id", payload.ContinuationID)
+		assert.Equal(t, map[string]string{"value": "original"}, payload.BodyFields)
+		_, _ = io.WriteString(w, `{"kind":"decoy","status":202}`)
+	})
+	w := requestSidequest(t, http.MethodPatch, "/test", watchedSidequestIP, "value=original&extra=ignored")
+	require.Equal(t, http.StatusAccepted, w.Code)
+}
+
 func TestSidequestLookupAndFormSubmissionShareTimeout(t *testing.T) {
 	const timeout = 500 * time.Millisecond
 	// Each call fits in one timeout, but the two calls together don't.

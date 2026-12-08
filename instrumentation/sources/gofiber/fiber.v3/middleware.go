@@ -29,7 +29,7 @@ func GetMiddleware() fiber.Handler {
 
 		route, routeParams := resolveRoute(c)
 		// Body inspection can drain a stream; don't use it for Sidequest forms afterwards.
-		streamingPost := c.Method() == fiber.MethodPost && c.Request().IsBodyStream()
+		streamingBody := c.Request().IsBodyStream()
 
 		reqCtx := request.SetContext(c.Context(), request.ContextData{
 			Source:        "fiber",
@@ -52,7 +52,7 @@ func GetMiddleware() fiber.Handler {
 		if res != nil {
 			return c.Status(res.StatusCode).SendString(res.Message)
 		}
-		if handled, err := trySidequest(c, ip, streamingPost); handled {
+		if handled, err := trySidequest(c, ip, streamingBody); handled {
 			return err
 		}
 
@@ -77,23 +77,14 @@ func GetMiddleware() fiber.Handler {
 	}
 }
 
-func trySidequest(c fiber.Ctx, ip string, streamingPost bool) (bool, error) {
+func trySidequest(c fiber.Ctx, ip string, streamingBody bool) (bool, error) {
 	req := c.Request()
-	bodySize := req.Header.ContentLength()
-	if c.Method() == fiber.MethodPost && bodySize < 0 {
-		// Only measure buffered bytes; Body can drain a stream or serialize multipart data.
-		if req.IsBodyStream() || len(req.Header.MultipartFormBoundary()) != 0 {
-			return false, nil
-		}
-		bodySize = len(req.Body())
-	}
 	path, _, _ := strings.Cut(c.OriginalURL(), "?")
 	sqRequest := sidequest.Request{
 		IP: ip, Method: c.Method(), Path: path,
-		Header:   func(name string) string { return c.Get(name) },
-		BodySize: int64(bodySize),
+		Header: func(name string) string { return c.Get(name) },
 	}
-	if !streamingPost {
+	if !streamingBody && !req.IsBodyStream() {
 		sqRequest.ReadBody = func(limit int) []byte {
 			body := req.Body() // Already buffered; no decompression or stream read.
 			if len(body) > limit {

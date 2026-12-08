@@ -127,10 +127,14 @@ func testSidequestRequests(t *testing.T, serve func(*http.Request) (*http.Respon
 		require.Zero(t, submissions.Load(), "streaming forms must not be submitted")
 
 		oversized := "value=" + strings.Repeat("x", 4096)
-		fallback = call("/decoy", oversized)
+		decoy := call("/decoy", oversized)
+		require.Equal(t, http.StatusAccepted, decoy.status)
+		require.Equal(t, "decoy", decoy.body)
+		fallback = call("/form", oversized)
 		require.Equal(t, http.StatusOK, fallback.status)
 		require.Equal(t, oversized, fallback.body)
-		require.EqualValues(t, 2, lookups.Load(), "oversized streams must not reach Sidequest")
+		require.EqualValues(t, 4, lookups.Load(), "oversized streams should still get a lookup")
+		require.Zero(t, submissions.Load(), "oversized streams must not be submitted")
 		return
 	}
 
@@ -154,7 +158,8 @@ func testSidequestRequests(t *testing.T, serve func(*http.Request) (*http.Respon
 	miss = call("/form", oversized)
 	require.Equal(t, http.StatusOK, miss.status)
 	require.Equal(t, oversized, miss.body)
-	require.EqualValues(t, 4, lookups.Load(), "oversized requests must not reach Sidequest")
+	require.EqualValues(t, 5, lookups.Load(), "oversized requests should still get a lookup")
+	require.EqualValues(t, 1, submissions.Load(), "oversized forms must not be submitted")
 
 	block := true
 	config.UpdateServiceConfig(&aikido_types.CloudConfigData{Block: &block}, &aikido_types.ListsConfigData{
@@ -165,5 +170,5 @@ func testSidequestRequests(t *testing.T, serve func(*http.Request) (*http.Respon
 	})
 	blocked := call("/blocked", form)
 	require.Equal(t, http.StatusForbidden, blocked.status)
-	require.EqualValues(t, 4, lookups.Load(), "blocked requests must not reach Sidequest")
+	require.EqualValues(t, 5, lookups.Load(), "blocked requests must not reach Sidequest")
 }

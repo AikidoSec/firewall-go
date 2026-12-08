@@ -21,16 +21,8 @@ func TrySidequest(w http.ResponseWriter, r *http.Request, ip string) bool {
 		path, _, _ = strings.Cut(r.RequestURI, "?")
 	}
 
-	bodySize := r.ContentLength
-	if body, ok := r.Body.(*replayBody); r.Method == http.MethodPost && ok && body != nil {
-		reader, ok := body.Reader.(*bytes.Reader)
-		if !ok || !body.complete {
-			return false
-		}
-		bodySize = max(bodySize, reader.Size())
-	}
 	decoy, tried := sidequest.Resolve(r.Context(), sidequest.Request{
-		IP: ip, Method: r.Method, Path: path, Header: r.Header.Get, BodySize: bodySize,
+		IP: ip, Method: r.Method, Path: path, Header: r.Header.Get,
 		ReadBody: func(limit int) []byte { return readSidequestBody(r, limit) },
 	})
 	if tried {
