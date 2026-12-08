@@ -7,6 +7,7 @@ import (
 	zenhttp "github.com/AikidoSec/firewall-go/instrumentation/http"
 	"github.com/AikidoSec/firewall-go/instrumentation/request"
 	"github.com/AikidoSec/firewall-go/instrumentation/sources/gofiber/fiber.v2/routeresolver"
+	"github.com/AikidoSec/firewall-go/internal/sidequest"
 	"github.com/AikidoSec/firewall-go/zen"
 	"github.com/gofiber/fiber/v2"
 )
@@ -27,6 +28,8 @@ func GetMiddleware() fiber.Handler {
 		ip := strings.Clone(c.IP())
 
 		route, routeParams := resolveRoute(c)
+		// Body inspection can drain a stream; don't use it for Sidequest forms afterwards.
+		streamingBody := c.Request().IsBodyStream()
 
 		reqCtx := request.SetContext(c.UserContext(), request.ContextData{
 			Source:        "fiber",
@@ -49,6 +52,9 @@ func GetMiddleware() fiber.Handler {
 		if res != nil {
 			return c.Status(res.StatusCode).SendString(res.Message)
 		}
+		if handled, err := trySidequest(c, ip, streamingBody); handled {
+			return err
+		}
 
 		var handlerErr error
 		request.Wrap(reqCtx, func() {
@@ -69,6 +75,37 @@ func GetMiddleware() fiber.Handler {
 
 		return handlerErr
 	}
+}
+
+func trySidequest(c *fiber.Ctx, ip string, streamingBody bool) (bool, error) {
+	req := c.Request()
+	path, _, _ := strings.Cut(c.OriginalURL(), "?")
+	sqRequest := sidequest.Request{
+		IP: ip, Method: c.Method(), Path: path,
+		Header: func(name string) string { return c.Get(name) },
+	}
+	if !streamingBody && !req.IsBodyStream() {
+		sqRequest.ReadBody = func(limit int) []byte {
+			body := req.Body() // Already buffered; no decompression or stream read.
+			if len(body) > limit {
+				return nil
+			}
+			return body
+		}
+	}
+	decoy, _ := sidequest.Resolve(c.UserContext(), sqRequest)
+	if decoy == nil {
+		return false, nil
+	}
+	for name, value := range decoy.Headers {
+		c.Set(name, value)
+	}
+	c.Response().Header.Del(fiber.HeaderContentLength)
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	if c.Method() == fiber.MethodHead {
+		return true, c.Status(decoy.Status).Send(nil)
+	}
+	return true, c.Status(decoy.Status).Send(decoy.Body)
 }
 
 // resolveRoute returns the route pattern and params of the endpoint that will

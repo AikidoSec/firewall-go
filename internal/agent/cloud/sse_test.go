@@ -222,3 +222,34 @@ func TestSubscribeToConfigUpdates(t *testing.T) {
 		}
 	})
 }
+
+func TestSubscribeToRuntimeUpdates(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write([]byte(`event: sidequest-ips-changed
+data: {"added":123,"removed":[],"updatedAt":1796040000000}
+
+event: sidequest-ips-changed
+data: {"added":["192.0.2.1"],"removed":["2001:db8::1"],"updatedAt":1796040000001}
+
+event: config-updated
+data: {"configUpdatedAt":123}
+
+`))
+	}))
+	defer server.Close()
+
+	client := &Client{apiEndpoint: server.URL, token: "test-token"}
+	var configs []int64
+	var changes []SidequestIPsChangedData
+	err := client.SubscribeToRuntimeUpdates(context.Background(), func(updatedAt int64) {
+		configs = append(configs, updatedAt)
+	}, func(change SidequestIPsChangedData) {
+		changes = append(changes, change)
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []int64{123}, configs)
+	assert.Equal(t, []SidequestIPsChangedData{{
+		Added: []string{"192.0.2.1"}, Removed: []string{"2001:db8::1"}, UpdatedAt: 1796040000001,
+	}}, changes)
+}

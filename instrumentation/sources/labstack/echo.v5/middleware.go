@@ -49,6 +49,12 @@ func GetMiddleware() echo.MiddlewareFunc {
 			if res != nil {
 				return c.String(res.StatusCode, res.Message)
 			}
+			writer := c.Response()
+			response, unwrapErr := echo.UnwrapResponse(writer)
+			canTrySidequest := unwrapErr != nil || !response.Committed
+			if canTrySidequest && http.TrySidequest(writer, c.Request(), ip) {
+				return nil
+			}
 
 			var err error
 			request.Wrap(reqCtx, func() {

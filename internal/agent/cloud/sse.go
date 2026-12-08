@@ -26,11 +26,22 @@ type configUpdatedData struct {
 	ConfigUpdatedAt int64 `json:"configUpdatedAt"`
 }
 
+type SidequestIPsChangedData struct {
+	Added     []string `json:"added"`
+	Removed   []string `json:"removed"`
+	UpdatedAt int64    `json:"updatedAt"` // Unix milliseconds
+}
+
 // SubscribeToConfigUpdates opens an SSE connection to the cloud endpoint and
 // calls onUpdate with the configUpdatedAt timestamp whenever a config-updated
 // event is received. Blocks until the connection is closed or ctx is cancelled.
 // The caller is responsible for reconnecting on error.
 func (c *Client) SubscribeToConfigUpdates(ctx context.Context, onUpdate func(configUpdatedAt int64)) error {
+	return c.SubscribeToRuntimeUpdates(ctx, onUpdate, nil)
+}
+
+// SubscribeToRuntimeUpdates handles config and Sidequest IP events on the same stream.
+func (c *Client) SubscribeToRuntimeUpdates(ctx context.Context, onUpdate func(int64), onSidequestIPsChanged func(SidequestIPsChangedData)) error {
 	readCtx, cancelRead := context.WithCancel(ctx)
 	defer cancelRead()
 
@@ -95,16 +106,29 @@ func (c *Client) SubscribeToConfigUpdates(ctx context.Context, onUpdate func(con
 		}
 
 		event, ok := parser.feedLine(scanner.Text())
-		if !ok || event.name != "config-updated" {
+		if !ok {
 			continue
 		}
 
-		var data configUpdatedData
-		if err := json.Unmarshal([]byte(event.data), &data); err != nil {
-			log.Debug("SSE: failed to parse config-updated payload", slog.Any("error", err))
-			continue
+		switch event.name {
+		case "config-updated":
+			var data configUpdatedData
+			if err := json.Unmarshal([]byte(event.data), &data); err != nil {
+				log.Debug("SSE: failed to parse config-updated payload", slog.Any("error", err))
+				continue
+			}
+			onUpdate(data.ConfigUpdatedAt)
+		case "sidequest-ips-changed":
+			if onSidequestIPsChanged == nil {
+				continue
+			}
+			var data SidequestIPsChangedData
+			if err := json.Unmarshal([]byte(event.data), &data); err != nil {
+				log.Debug("SSE: failed to parse sidequest-ips-changed payload", slog.Any("error", err))
+				continue
+			}
+			onSidequestIPsChanged(data)
 		}
-		onUpdate(data.ConfigUpdatedAt)
 	}
 
 	if err := scanner.Err(); err != nil {

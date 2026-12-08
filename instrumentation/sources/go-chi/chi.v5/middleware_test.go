@@ -40,6 +40,17 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+func TestSidequest(t *testing.T) {
+	testutil.TestSidequestMiddleware(t, func(app http.Handler) http.Handler {
+		router := chi.NewRouter()
+		router.Use(zenchi.GetMiddleware())
+		for _, path := range []string{"/decoy", "/miss", "/form", "/blocked"} {
+			router.Post(path, app.ServeHTTP)
+		}
+		return router
+	})
+}
+
 func TestMiddlewareAddsContext(t *testing.T) {
 	router := chi.NewRouter()
 	router.Use(zenchi.GetMiddleware())

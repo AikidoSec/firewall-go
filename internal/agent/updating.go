@@ -15,8 +15,9 @@ import (
 )
 
 var (
-	heartbeatRoutine     *polling.Routine
-	configPollingRoutine *polling.Routine
+	heartbeatRoutine        *polling.Routine
+	configPollingRoutine    *polling.Routine
+	sidequestPollingRoutine *polling.Routine
 
 	minHeartbeatIntervalInMS = 120000
 
@@ -35,7 +36,8 @@ const (
 	sseMaxBackoff      = 60 * time.Second
 	sseStableThreshold = 30 * time.Second
 
-	configRefreshThrottle = 9 * time.Second
+	configRefreshThrottle    = 9 * time.Second
+	sidequestRefreshInterval = 60 * time.Second
 )
 
 func startPolling() {
@@ -44,6 +46,13 @@ func startPolling() {
 
 	heartbeatRoutine = polling.Start(agentCtx, heartbeatInterval(), func() { sendHeartbeatEvent(agentCtx) })
 	configPollingRoutine = polling.Start(agentCtx, 1*time.Minute, refreshCloudConfig)
+	sidequestPollingRoutine = startSidequestPolling(agentCtx)
+}
+
+func startSidequestPolling(ctx context.Context) *polling.Routine {
+	return polling.Start(ctx, sidequestRefreshInterval, func() {
+		refreshSidequest(ctx, GetCloudClient())
+	})
 }
 
 func stopPolling() {
@@ -53,11 +62,15 @@ func stopPolling() {
 	if configPollingRoutine != nil {
 		configPollingRoutine.Stop()
 	}
+	if sidequestPollingRoutine != nil {
+		sidequestPollingRoutine.Stop()
+	}
 }
 
 // runSSESubscription reconnects with exponential backoff and jitter until ctx is cancelled.
 func runSSESubscription(ctx context.Context) {
 	backoff := sseInitialBackoff
+	var lastSidequestRefreshAttemptAt time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -76,10 +89,31 @@ func runSSESubscription(ctx context.Context) {
 		}
 
 		connectedAt := time.Now()
-		err := client.SubscribeToConfigUpdates(ctx, func(configUpdatedAt int64) {
+		onConfigUpdated := func(configUpdatedAt int64) {
 			log.Info("Realtime config update received")
 			refreshCloudConfigIfNewer(configUpdatedAt)
-		})
+		}
+		var err error
+		if sq, ok := client.(*cloud.Client); ok {
+			err = sq.SubscribeToRuntimeUpdates(ctx, func(configUpdatedAt int64) {
+				onConfigUpdated(configUpdatedAt)
+
+				// Add throttling for SSE refreshes of sidequest config
+				now := time.Now()
+				if now.Sub(lastSidequestRefreshAttemptAt) < configRefreshThrottle {
+					log.Debug("SSE Sidequest config refresh ignored by refresh throttle")
+					return
+				}
+
+				lastSidequestRefreshAttemptAt = now
+				refreshSidequest(ctx, sq)
+			}, func(change cloud.SidequestIPsChangedData) {
+				// IP changes are incremental; skipping one would lose updates.
+				applySidequestIPsChanged(ctx, sq, change)
+			})
+		} else {
+			err = client.SubscribeToConfigUpdates(ctx, onConfigUpdated)
+		}
 		if ctx.Err() != nil {
 			return
 		}
@@ -157,7 +191,6 @@ func refreshCloudConfig() {
 	if client == nil {
 		return
 	}
-
 	// Check if cloud config has been updated
 	lastUpdatedAt := client.FetchConfigUpdatedAt()
 	if !lastUpdatedAt.After(config.GetCloudConfigUpdatedAt()) {
