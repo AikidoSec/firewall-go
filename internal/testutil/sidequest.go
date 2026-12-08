@@ -55,7 +55,7 @@ func testSidequestRequests(t *testing.T, serve func(*http.Request) (*http.Respon
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/runtime/sidequest/config":
-			_, _ = io.WriteString(w, `{"updatedAt":1796040000000,"enabled":true,"sidequestIPs":["203.0.113.9"],"responseTimeoutMs":500,"maxBodySizeBytes":4096}`)
+			_, _ = io.WriteString(w, `{"updatedAt":1796040000000,"enabled":true,"sidequestIPs":["203.0.113.9"],"responseTimeoutMs":500,"maxBodySizeBytes":4096,"maxInflightRequests":100}`)
 		case "/api/runtime/sidequest/response":
 			lookups.Add(1)
 			var query struct{ Path string }

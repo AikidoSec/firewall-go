@@ -21,7 +21,7 @@ func TestServeMuxSidequestBeforeHandler(t *testing.T) {
 	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/runtime/sidequest/config":
-			_, _ = fmt.Fprint(w, `{"updatedAt":1796040000000,"enabled":true,"sidequestIPs":["203.0.113.9"],"responseTimeoutMs":100,"maxBodySizeBytes":4096}`)
+			_, _ = fmt.Fprint(w, `{"updatedAt":1796040000000,"enabled":true,"sidequestIPs":["203.0.113.9"],"responseTimeoutMs":100,"maxBodySizeBytes":4096,"maxInflightRequests":100}`)
 		case "/api/runtime/sidequest/response":
 			_, _ = fmt.Fprint(w, `{"kind":"decoy","status":200,"bodyBase64":"dGVzdCByZXNwb25zZQ=="}`)
 		default:

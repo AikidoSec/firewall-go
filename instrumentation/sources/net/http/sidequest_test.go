@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func startSidequestBackend(t *testing.T, timeout time.Duration, lookup, submit h
 		case "/api/runtime/sidequest/config":
 			_ = json.NewEncoder(w).Encode(cloud.SidequestConfig{
 				UpdatedAt: 1796040000000, Enabled: true, IPs: []string{watchedSidequestIP},
-				ResponseTimeoutMs: int(timeout.Milliseconds()), MaxBodySizeBytes: 4096,
+				ResponseTimeoutMs: int(timeout.Milliseconds()), MaxBodySizeBytes: 4096, MaxInflightRequests: 1,
 			})
 		case "/api/runtime/sidequest/response":
 			assert.Equal(t, "test-token", r.Header.Get("Authorization"))
@@ -86,14 +87,69 @@ func TestSidequestUnmatchedIP(t *testing.T) {
 
 func TestSidequestLookupTimeout(t *testing.T) {
 	release := make(chan struct{})
-	startSidequestBackend(t, 100*time.Millisecond, func(w http.ResponseWriter, _ *http.Request) {
-		<-release
+	startSidequestBackend(t, 100*time.Millisecond, func(w http.ResponseWriter, r *http.Request) {
+		var payload cloud.SidequestDecoyRequest
+		if assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload)) && payload.Path == "/test" {
+			<-release
+		}
 		_, _ = io.WriteString(w, `{"kind":"decoy","status":200}`)
 	}, nil)
 	defer close(release)
 	w := requestSidequest(t, http.MethodPost, "/test", watchedSidequestIP, "value=original")
 	require.Equal(t, http.StatusNotFound, w.Code)
 	require.Equal(t, "value=original", w.Body.String())
+	w = requestSidequest(t, http.MethodGet, "/after-timeout", watchedSidequestIP, "")
+	require.Equal(t, http.StatusOK, w.Code, "a timed-out attempt must release its slot")
+}
+
+func TestSidequestInflightLimit(t *testing.T) {
+	var lookups atomic.Int32
+	submitting := make(chan struct{})
+	release := make(chan struct{})
+	startSidequestBackend(t, time.Second, func(w http.ResponseWriter, r *http.Request) {
+		lookups.Add(1)
+		var payload cloud.SidequestDecoyRequest
+		if assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload)) && payload.Path == "/form" {
+			_, _ = io.WriteString(w, `{"kind":"form","continuationId":"test-id","bodyFields":["value"]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"kind":"decoy","status":200}`)
+	}, func(w http.ResponseWriter, r *http.Request) {
+		close(submitting)
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+		_, _ = io.WriteString(w, `{"kind":"decoy","status":201}`)
+	})
+
+	r := httptest.NewRequest(http.MethodPost, "/form", strings.NewReader("value=original"))
+	r.RemoteAddr = watchedSidequestIP + ":1234"
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Middleware(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })(w, r)
+	}()
+	t.Cleanup(func() { <-done })
+	select {
+	case <-submitting:
+	case <-done:
+		t.Fatal("first request did not reach Sidequest submit")
+	}
+
+	second := requestSidequest(t, http.MethodPost, "/overflow", watchedSidequestIP, "value=original")
+	close(release)
+	require.Equal(t, http.StatusNotFound, second.Code)
+	require.Equal(t, "value=original", second.Body.String())
+	require.EqualValues(t, 1, lookups.Load(), "overflow must not make a lookup while submit holds the slot")
+
+	<-done
+	require.Equal(t, http.StatusCreated, w.Code)
+	third := requestSidequest(t, http.MethodGet, "/after-submit", watchedSidequestIP, "")
+	require.Equal(t, http.StatusOK, third.Code)
+	require.EqualValues(t, 2, lookups.Load())
 }
 
 func TestSidequestFormSubmissionWithPatch(t *testing.T) {

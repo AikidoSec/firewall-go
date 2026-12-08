@@ -9,11 +9,11 @@ import (
 	"github.com/AikidoSec/firewall-go/internal/sidequest"
 )
 
-type triedSidequestKey struct{}
+type skipSidequestKey struct{}
 
 // TrySidequest serves a decoy before the app handler runs, if one is available.
 func TrySidequest(w http.ResponseWriter, r *http.Request, ip string) bool {
-	if r.URL == nil || r.Context().Value(triedSidequestKey{}) != nil {
+	if r.URL == nil || r.Context().Value(skipSidequestKey{}) != nil {
 		return false
 	}
 	path := r.URL.EscapedPath()
@@ -21,13 +21,13 @@ func TrySidequest(w http.ResponseWriter, r *http.Request, ip string) bool {
 		path, _, _ = strings.Cut(r.RequestURI, "?")
 	}
 
-	decoy, tried := sidequest.Resolve(r.Context(), sidequest.Request{
+	decoy, skipDownstream := sidequest.Resolve(r.Context(), sidequest.Request{
 		IP: ip, Method: r.Method, Path: path, Header: r.Header.Get,
 		ReadBody: func(limit int) []byte { return readSidequestBody(r, limit) },
 	})
-	if tried {
-		// Carry the attempt downstream even if middleware sets its own firewall context.
-		*r = *r.WithContext(context.WithValue(r.Context(), triedSidequestKey{}, true))
+	if skipDownstream {
+		// Carry the attempt or capacity skip downstream even if middleware sets its own firewall context.
+		*r = *r.WithContext(context.WithValue(r.Context(), skipSidequestKey{}, true))
 	}
 	if decoy == nil {
 		return false
