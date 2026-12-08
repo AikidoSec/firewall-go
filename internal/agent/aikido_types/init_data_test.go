@@ -9,11 +9,11 @@ import (
 
 func TestCloudConfigData_UpdatedAt(t *testing.T) {
 	config := &CloudConfigData{
-		ConfigUpdatedAt: 1701388800000, // 2023-12-01 00:00:00 UTC
+		ConfigUpdatedAt: 1701388800, // 2023-12-01 00:00:00 UTC
 	}
 
 	result := config.UpdatedAt()
-	expected := time.UnixMilli(1701388800000)
+	expected := time.Date(2023, time.December, 1, 0, 0, 0, 0, time.UTC)
 
-	assert.Equal(t, expected, result)
+	assert.Equal(t, expected, result.UTC())
 }

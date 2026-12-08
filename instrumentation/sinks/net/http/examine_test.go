@@ -150,7 +150,7 @@ func TestExamine_ForceProtectionOffSkipsOutboundBlocking(t *testing.T) {
 
 	block := true
 	config.UpdateServiceConfig(&aikido_types.CloudConfigData{
-		ConfigUpdatedAt: time.Now().UnixMilli(),
+		ConfigUpdatedAt: time.Now().Unix(),
 		Block:           &block,
 		Domains: []aikido_types.OutboundDomain{
 			{Hostname: "blocked.com", Mode: "block"},
@@ -197,7 +197,7 @@ func TestExamine_BypassedIPSkipsOutboundBlocking(t *testing.T) {
 
 	block := true
 	config.UpdateServiceConfig(&aikido_types.CloudConfigData{
-		ConfigUpdatedAt: time.Now().UnixMilli(),
+		ConfigUpdatedAt: time.Now().Unix(),
 		BypassedIPs:     []string{"10.10.10.10"},
 		Block:           &block,
 		Domains: []aikido_types.OutboundDomain{

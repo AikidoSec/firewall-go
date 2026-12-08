@@ -126,8 +126,8 @@ func configUpdateArrivedTooFast() bool {
 
 // refreshCloudConfigIfNewer fetches and applies the full cloud config only if
 // the provided configUpdatedAt is newer than the locally stored value.
-func refreshCloudConfigIfNewer(configUpdatedAtMs int64) {
-	if !time.UnixMilli(configUpdatedAtMs).After(config.GetCloudConfigUpdatedAt()) {
+func refreshCloudConfigIfNewer(configUpdatedAt int64) {
+	if !time.Unix(configUpdatedAt, 0).After(config.GetCloudConfigUpdatedAt()) {
 		return
 	}
 

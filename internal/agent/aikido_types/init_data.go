@@ -66,7 +66,7 @@ type CloudConfigData struct {
 }
 
 func (c *CloudConfigData) UpdatedAt() time.Time {
-	return time.UnixMilli(c.ConfigUpdatedAt)
+	return time.Unix(c.ConfigUpdatedAt, 0)
 }
 
 type IPList struct {

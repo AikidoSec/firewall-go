@@ -68,7 +68,7 @@ func TestApplyCloudConfig(t *testing.T) {
 	t.Run("applies config when newer", func(t *testing.T) {
 		client := &configTestCloudClient{}
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt:       time.Now().Add(time.Hour).UnixMilli(),
+			ConfigUpdatedAt:       time.Now().Add(time.Hour).Unix(),
 			HeartbeatIntervalInMS: 300000,
 			ReceivedAnyStats:      true,
 			Endpoints: []aikido_types.Endpoint{

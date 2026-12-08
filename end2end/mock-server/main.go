@@ -14,7 +14,7 @@ var (
 	events []json.RawMessage
 )
 
-var configUpdatedAt = time.Now().UnixMilli()
+var configUpdatedAt = time.Now().Unix()
 
 func cloudConfigResponse() map[string]any {
 	return map[string]any{

@@ -14,7 +14,7 @@ import (
 
 func TestFetchConfigUpdatedAt(t *testing.T) {
 	t.Run("successful fetch", func(t *testing.T) {
-		updatedAt := time.Now().UnixMilli()
+		updatedAt := int64(1701388800)
 		response := aikido_types.CloudConfigUpdatedAt{
 			ServiceID:       123,
 			ConfigUpdatedAt: updatedAt,
@@ -38,7 +38,7 @@ func TestFetchConfigUpdatedAt(t *testing.T) {
 
 		result := client.FetchConfigUpdatedAt()
 
-		expected := time.UnixMilli(updatedAt)
+		expected := time.Unix(updatedAt, 0)
 		assert.Equal(t, expected, result)
 	})
 
@@ -109,7 +109,7 @@ func TestFetchConfig(t *testing.T) {
 		expectedConfig := &aikido_types.CloudConfigData{
 			Success:               true,
 			ServiceID:             456,
-			ConfigUpdatedAt:       time.Now().UnixMilli(),
+			ConfigUpdatedAt:       time.Now().Unix(),
 			HeartbeatIntervalInMS: 300000,
 			Endpoints: []aikido_types.Endpoint{
 				{
@@ -237,7 +237,7 @@ func TestParseCloudConfigResponse(t *testing.T) {
 		input := &aikido_types.CloudConfigData{
 			Success:               true,
 			ServiceID:             789,
-			ConfigUpdatedAt:       time.Now().UnixMilli(),
+			ConfigUpdatedAt:       time.Now().Unix(),
 			HeartbeatIntervalInMS: 120000,
 			Endpoints: []aikido_types.Endpoint{
 				{

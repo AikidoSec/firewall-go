@@ -122,7 +122,7 @@ func TestUpdateServiceConfig(t *testing.T) {
 		cloudConfig := &aikido_types.CloudConfigData{
 			Success:               true,
 			ServiceID:             123,
-			ConfigUpdatedAt:       now.UnixMilli(),
+			ConfigUpdatedAt:       now.Unix(),
 			HeartbeatIntervalInMS: 300000,
 			Endpoints: []aikido_types.Endpoint{
 				{
@@ -211,7 +211,7 @@ func TestUpdateServiceConfig(t *testing.T) {
 		globals.AikidoConfig.Blocking = true
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 			Block:           nil, // nil means use local config
 		}
 
@@ -230,7 +230,7 @@ func TestUpdateServiceConfig(t *testing.T) {
 
 		blockFalse := false
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 			Block:           &blockFalse,
 		}
 
@@ -247,7 +247,7 @@ func TestUpdateServiceConfig(t *testing.T) {
 		resetServiceConfig()
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}
 
 		UpdateServiceConfig(cloudConfig, nil)
@@ -272,7 +272,7 @@ func TestMappedIPv4Lists(t *testing.T) {
 		IPs:         []string{"::ffff:185.162.16.0/120"},
 	}
 	UpdateServiceConfig(&aikido_types.CloudConfigData{
-		ConfigUpdatedAt: time.Now().UnixMilli(),
+		ConfigUpdatedAt: time.Now().Unix(),
 		BypassedIPs:     list.IPs,
 	}, &aikido_types.ListsConfigData{
 		BlockedIPAddresses:   []aikido_types.IPList{list},
@@ -318,7 +318,7 @@ func TestIsIPBlocked(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		blocked, desc := IsIPBlocked("192.168.1.100")
@@ -346,7 +346,7 @@ func TestIsIPBlocked(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		blocked, desc := IsIPBlocked("2001:db8::1")
@@ -374,7 +374,7 @@ func TestIsIPBlocked(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		blocked, desc := IsIPBlocked("192.168.1.200")
@@ -394,7 +394,7 @@ func TestIsIPBlocked(t *testing.T) {
 		resetServiceConfig()
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, nil)
 
 		blocked, desc := IsIPBlocked("192.168.1.1")
@@ -423,7 +423,7 @@ func TestIsIPBlocked(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		blocked, desc := IsIPBlocked("10.0.0.1")
@@ -444,7 +444,7 @@ func TestIsIPAllowed(t *testing.T) {
 		resetServiceConfig()
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, nil)
 
 		// When no allow list is configured, all IPs should be allowed (both public and private)
@@ -462,7 +462,7 @@ func TestIsIPAllowed(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		// When allow list is empty, all IPs should be allowed (both public and private)
@@ -487,7 +487,7 @@ func TestIsIPAllowed(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		// IPs in the allow list should be allowed
@@ -518,7 +518,7 @@ func TestIsIPAllowed(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		// Private IPs should always be allowed, even when not in the allow list
@@ -553,7 +553,7 @@ func TestIsIPAllowed(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		// IPv6 addresses in the allow list should be allowed
@@ -580,7 +580,7 @@ func TestIsIPAllowed(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		// Invalid IPs should be blocked (return false)
@@ -611,7 +611,7 @@ func TestIsIPAllowed(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		// Public IPs in either list should be allowed
@@ -636,7 +636,7 @@ func TestIsIPAllowed(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		// Empty IPs array should be skipped, so allow list should be empty
@@ -668,7 +668,7 @@ func TestIsIPAllowed(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		// Public IPs from either list should be allowed
@@ -693,7 +693,7 @@ func TestIsUserAgentBlocked(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		blocked, reason := IsUserAgentBlocked("BadBot/1.0")
@@ -713,7 +713,7 @@ func TestIsUserAgentBlocked(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		blocked, _ := IsUserAgentBlocked("BADBOT/1.0")
@@ -734,7 +734,7 @@ func TestIsUserAgentBlocked(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		blocked, reason := IsUserAgentBlocked("Mozilla/5.0 Chrome/91.0")
@@ -750,7 +750,7 @@ func TestIsUserAgentBlocked(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		blocked, reason := IsUserAgentBlocked("AnyBot/1.0")
@@ -762,7 +762,7 @@ func TestIsUserAgentBlocked(t *testing.T) {
 		resetServiceConfig()
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, nil)
 
 		blocked, reason := IsUserAgentBlocked("AnyBot/1.0")
@@ -779,7 +779,7 @@ func TestIsUserBlocked(t *testing.T) {
 		resetServiceConfig()
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 			BlockedUserIds:  []string{"user123", "user456"},
 		}
 
@@ -793,7 +793,7 @@ func TestIsUserBlocked(t *testing.T) {
 		resetServiceConfig()
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 			BlockedUserIds:  []string{"user123"},
 		}
 
@@ -806,7 +806,7 @@ func TestIsUserBlocked(t *testing.T) {
 		resetServiceConfig()
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, nil)
 
 		assert.False(t, IsUserBlocked("anyuser"))
@@ -871,7 +871,7 @@ func TestIsIPBypassed(t *testing.T) {
 		resetServiceConfig()
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 			BypassedIPs:     []string{"127.0.0.1", "192.168.1.100", "10.0.0.0/16"},
 		}
 
@@ -888,7 +888,7 @@ func TestIsIPBypassed(t *testing.T) {
 		resetServiceConfig()
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 			BypassedIPs:     []string{"2001:db8::1", "2002:abcd::/112"},
 		}
 
@@ -904,7 +904,7 @@ func TestIsIPBypassed(t *testing.T) {
 		resetServiceConfig()
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 			BypassedIPs:     []string{"127.0.0.1"},
 		}
 
@@ -917,7 +917,7 @@ func TestIsIPBypassed(t *testing.T) {
 		resetServiceConfig()
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, nil)
 
 		assert.False(t, IsIPBypassed("127.0.0.1"))
@@ -932,7 +932,7 @@ func TestGetEndpoints(t *testing.T) {
 		resetServiceConfig()
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 			Endpoints: []aikido_types.Endpoint{
 				{
 					Method: "GET",
@@ -959,7 +959,7 @@ func TestGetEndpoints(t *testing.T) {
 		resetServiceConfig()
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, nil)
 
 		endpoints := GetEndpoints()
@@ -976,7 +976,7 @@ func TestGetCloudConfigUpdatedAt(t *testing.T) {
 
 		now := time.Now()
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: now.UnixMilli(),
+			ConfigUpdatedAt: now.Unix(),
 		}
 
 		UpdateServiceConfig(cloudConfig, nil)
@@ -1001,7 +1001,7 @@ func TestShouldBlockHostname(t *testing.T) {
 		resetServiceConfig()
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 			Domains: []aikido_types.OutboundDomain{
 				{Hostname: "malicious.com", Mode: "block"},
 				{Hostname: "allowed.com", Mode: "allow"},
@@ -1018,7 +1018,7 @@ func TestShouldBlockHostname(t *testing.T) {
 		resetServiceConfig()
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt:          time.Now().UnixMilli(),
+			ConfigUpdatedAt:          time.Now().Unix(),
 			BlockNewOutgoingRequests: true,
 			Domains: []aikido_types.OutboundDomain{
 				{Hostname: "malicious.com", Mode: "block"},
@@ -1037,7 +1037,7 @@ func TestShouldBlockHostname(t *testing.T) {
 		resetServiceConfig()
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt:          time.Now().UnixMilli(),
+			ConfigUpdatedAt:          time.Now().Unix(),
 			BlockNewOutgoingRequests: true,
 			Domains: []aikido_types.OutboundDomain{
 				{Hostname: "known.com", Mode: "allow"},
@@ -1054,7 +1054,7 @@ func TestShouldBlockHostname(t *testing.T) {
 		resetServiceConfig()
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt:          time.Now().UnixMilli(),
+			ConfigUpdatedAt:          time.Now().Unix(),
 			BlockNewOutgoingRequests: false,
 			Domains: []aikido_types.OutboundDomain{
 				{Hostname: "known.com", Mode: "allow"},
@@ -1071,7 +1071,7 @@ func TestShouldBlockHostname(t *testing.T) {
 		resetServiceConfig()
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt:          time.Now().UnixMilli(),
+			ConfigUpdatedAt:          time.Now().Unix(),
 			BlockNewOutgoingRequests: false,
 			Domains: []aikido_types.OutboundDomain{
 				{Hostname: "blocked.com", Mode: "block"},
@@ -1090,7 +1090,7 @@ func TestShouldBlockHostname(t *testing.T) {
 		resetServiceConfig()
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt:          time.Now().UnixMilli(),
+			ConfigUpdatedAt:          time.Now().Unix(),
 			BlockNewOutgoingRequests: true,
 			Domains:                  []aikido_types.OutboundDomain{},
 		}
@@ -1104,7 +1104,7 @@ func TestShouldBlockHostname(t *testing.T) {
 		resetServiceConfig()
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 			Domains: []aikido_types.OutboundDomain{
 				{Hostname: "blocked1.com", Mode: "block"},
 				{Hostname: "allowed1.com", Mode: "allow"},
@@ -1147,7 +1147,7 @@ func TestGetMatchingMonitoredIPKeys(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		keys := GetMatchingMonitoredIPKeys("9.9.9.9")
@@ -1195,7 +1195,7 @@ func TestGetMatchingBlockedIPKeys(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		keys := GetMatchingBlockedIPKeys("8.8.8.8")
@@ -1223,7 +1223,7 @@ func TestGetMatchingUserAgentKeys(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		keys := GetMatchingUserAgentKeys("a")
@@ -1248,7 +1248,7 @@ func TestGetMatchingUserAgentKeys(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		keys := GetMatchingUserAgentKeys("googlebot/2.1")
@@ -1262,7 +1262,7 @@ func TestGetMatchingUserAgentKeys(t *testing.T) {
 		resetServiceConfig()
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, nil)
 
 		keys := GetMatchingUserAgentKeys("googlebot")
@@ -1282,7 +1282,7 @@ func TestIsMonitoredUserAgent(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		assert.True(t, IsMonitoredUserAgent("Googlebot/2.1"))
@@ -1298,7 +1298,7 @@ func TestIsMonitoredUserAgent(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		assert.True(t, IsMonitoredUserAgent("GOOGLEBOT"))
@@ -1309,7 +1309,7 @@ func TestIsMonitoredUserAgent(t *testing.T) {
 		resetServiceConfig()
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, nil)
 
 		assert.False(t, IsMonitoredUserAgent("googlebot"))
@@ -1323,7 +1323,7 @@ func TestIsMonitoredUserAgent(t *testing.T) {
 		}
 
 		UpdateServiceConfig(&aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 		}, listsConfig)
 
 		assert.False(t, IsMonitoredUserAgent("googlebot"))
@@ -1338,7 +1338,7 @@ func TestConcurrency(t *testing.T) {
 		resetServiceConfig()
 
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 			BlockedUserIds:  []string{"user1"},
 			BypassedIPs:     []string{"127.0.0.1"},
 		}
@@ -1366,7 +1366,7 @@ func TestConcurrency(t *testing.T) {
 			go func(idx int) {
 				defer wg.Done()
 				UpdateServiceConfig(&aikido_types.CloudConfigData{
-					ConfigUpdatedAt: time.Now().UnixMilli(),
+					ConfigUpdatedAt: time.Now().Unix(),
 					BlockedUserIds:  []string{"user1", "user2"},
 				}, nil)
 			}(i)
