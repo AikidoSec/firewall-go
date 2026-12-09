@@ -40,3 +40,13 @@ func TestHashModuleGraph_InvalidJSON(t *testing.T) {
 	_, err := hashModuleGraph([]byte("invalid"))
 	require.Error(t, err)
 }
+
+func TestComputeToolHash(t *testing.T) {
+	const rulesHash = "rules-v1"
+	const modulesHash = "modules-v1"
+	original := ComputeToolHash(rulesHash, modulesHash)
+
+	assert.Equal(t, original, ComputeToolHash(rulesHash, modulesHash), "same inputs keep the build cache key stable")
+	assert.NotEqual(t, original, ComputeToolHash("rules-v2", modulesHash), "rule changes invalidate the cache key")
+	assert.NotEqual(t, original, ComputeToolHash(rulesHash, "modules-v2"), "module graph changes invalidate the cache key")
+}
