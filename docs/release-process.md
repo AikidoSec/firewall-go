@@ -44,11 +44,11 @@ git push origin cmd/zen-go/v1.2.1
 Create a PR that updates all instrumentation packages to the new release:
 
 ```bash
-make update-instrumentation
+make update-instrumentation VERSION=1.2.1
 make tidy
 ```
 
-Commit, push, and open a PR. The `update-instrumentation` target updates each instrumentation module to use the latest firewall-go, and `tidy` keeps sample app dependencies in sync.
+Commit, push, and open a PR. The `update-instrumentation` target updates each instrumentation module to use the specified firewall-go version (pass `VERSION` without the leading `v`), and `tidy` keeps sample app dependencies in sync.
 
 ## 6. Tag instrumentation packages for the final release
 
