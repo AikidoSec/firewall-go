@@ -210,14 +210,16 @@ INSTRUMENTATION_MODULES := $(shell find instrumentation -name go.mod -exec dirna
 
 .PHONY: update-instrumentation
 update-instrumentation:
+ifndef VERSION
+	$(error VERSION is required. Usage: make update-instrumentation VERSION=0.1.0)
+endif
 	@for dir in $(INSTRUMENTATION_MODULES); do \
 		echo "📦 Updating $$dir"; \
-		cd $$dir && \
-		go get github.com/AikidoSec/firewall-go@latest && \
-		go mod tidy && \
-		cd $(CURDIR); \
+		(cd "$$dir" && \
+		go get "github.com/AikidoSec/firewall-go@v$(VERSION)" && \
+		go mod tidy) || exit $$?; \
 	done
-	@echo "✅ All instrumentation modules updated"
+	@echo "✅ All instrumentation modules updated to v$(VERSION)"
 
 .PHONY: tag-instrumentation
 tag-instrumentation:
