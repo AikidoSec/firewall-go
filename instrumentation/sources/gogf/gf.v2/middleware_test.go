@@ -57,21 +57,25 @@ func TestMiddlewareAddsContext(t *testing.T) {
 	s.Use(zengf.GetMiddleware())
 
 	called := false
-	s.BindHandler("GET:/route", func(r *ghttp.Request) {
+	s.BindHandler("GET:/route/:id", func(r *ghttp.Request) {
 		called = true
 		ctx := request.GetContext(r.Context())
 		require.NotNil(t, ctx, "request context should be set")
 
 		assert.Equal(t, "goframe", ctx.Source)
 		assert.Equal(t, "GET", ctx.Method)
-		assert.Equal(t, "/route", ctx.Path)
+		assert.Equal(t, "/route/foo", ctx.Path)
+		assert.Equal(t, "/route/:id", ctx.Route)
 		assert.Equal(t, map[string][]string{
 			"query": {"value"},
 		}, ctx.Query)
+		assert.Equal(t, map[string]string{
+			"id": "foo",
+		}, ctx.RouteParams)
 	})
 	start(t, s)
 
-	r := httptest.NewRequest("GET", "/route?query=value", http.NoBody)
+	r := httptest.NewRequest("GET", "/route/foo?query=value", http.NoBody)
 	w := httptest.NewRecorder()
 
 	s.ServeHTTP(w, r)
@@ -114,6 +118,7 @@ func TestMiddlewareGLSFallback(t *testing.T) {
 		require.NotNil(t, ctx, "request context should be set via GLS fallback")
 
 		assert.Equal(t, "goframe", ctx.Source)
+		assert.Equal(t, "/route", ctx.Route)
 	})
 	start(t, s)
 
@@ -476,6 +481,95 @@ func TestMiddlewareCallsOnPostRequestOnPanic(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return agent.Stats().GetAndClear().Requests.AttackWaves.Total == 1
 	}, 100*time.Millisecond, 10*time.Millisecond)
+}
+
+func TestMiddlewareDiscoversSuccessfulRoute(t *testing.T) {
+	agent.State().GetRoutesAndClear()
+
+	s := newServer(t)
+	s.Use(zengf.GetMiddleware())
+
+	s.BindHandler("GET:/discovered-route/:id", func(r *ghttp.Request) {
+		r.Response.WriteHeader(http.StatusOK)
+	})
+	start(t, s)
+
+	r := httptest.NewRequest("GET", "/discovered-route/foo?query=value", http.NoBody)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	require.Eventually(t, func() bool {
+		for _, route := range agent.State().GetRoutesAndClear() {
+			if route.Path == "/discovered-route/:id" && route.Method == "GET" {
+				return true
+			}
+		}
+		return false
+	}, 100*time.Millisecond, 10*time.Millisecond, "GET /discovered-route/:id should be discovered")
+}
+
+func TestMiddlewareNestedRouters(t *testing.T) {
+	t.Run("nested groups with multiple params", func(t *testing.T) {
+		s := newServer(t)
+		s.Use(zengf.GetMiddleware())
+
+		called := false
+		// Create nested groups with pattern like /route/:id/subrouter/:anotherid
+		s.Group("/route/:id", func(group *ghttp.RouterGroup) {
+			group.GET("/subrouter/:anotherid", func(r *ghttp.Request) {
+				called = true
+				ctx := request.GetContext(r.Context())
+				require.NotNil(t, ctx, "request context should be set")
+
+				assert.Equal(t, "goframe", ctx.Source)
+				assert.Equal(t, "/route/:id/subrouter/:anotherid", ctx.Route)
+				assert.Equal(t, "123", ctx.RouteParams["id"])
+				assert.Equal(t, "456", ctx.RouteParams["anotherid"])
+			})
+		})
+		start(t, s)
+
+		r := httptest.NewRequest("GET", "/route/123/subrouter/456", http.NoBody)
+		w := httptest.NewRecorder()
+
+		s.ServeHTTP(w, r)
+
+		assert.True(t, called)
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+
+	t.Run("deeply nested groups", func(t *testing.T) {
+		s := newServer(t)
+		s.Use(zengf.GetMiddleware())
+
+		called := false
+		// Three levels of nesting
+		s.Group("/api/:version", func(apiGroup *ghttp.RouterGroup) {
+			apiGroup.Group("/users/:userid", func(usersGroup *ghttp.RouterGroup) {
+				usersGroup.GET("/posts/:postid", func(r *ghttp.Request) {
+					called = true
+					ctx := request.GetContext(r.Context())
+					require.NotNil(t, ctx, "request context should be set")
+
+					assert.Equal(t, "goframe", ctx.Source)
+					assert.Equal(t, "/api/:version/users/:userid/posts/:postid", ctx.Route)
+					assert.Equal(t, "v1", ctx.RouteParams["version"])
+					assert.Equal(t, "user123", ctx.RouteParams["userid"])
+					assert.Equal(t, "post456", ctx.RouteParams["postid"])
+				})
+			})
+		})
+		start(t, s)
+
+		r := httptest.NewRequest("GET", "/api/v1/users/user123/posts/post456", http.NoBody)
+		w := httptest.NewRecorder()
+
+		s.ServeHTTP(w, r)
+
+		assert.True(t, called)
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
 }
 
 func TestMiddlewareRecoversFromPanic(t *testing.T) {
