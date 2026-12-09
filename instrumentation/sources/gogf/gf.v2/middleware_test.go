@@ -452,6 +452,32 @@ func TestMiddlewareCallsOnPostRequest(t *testing.T) {
 	}, 100*time.Millisecond, 10*time.Millisecond)
 }
 
+func TestMiddlewareCallsOnPostRequestOnPanic(t *testing.T) {
+	s := newServer(t)
+	s.Use(zengf.GetMiddleware())
+
+	s.BindHandler("GET:/route", func(r *ghttp.Request) {
+		panic("error")
+	})
+	start(t, s)
+
+	agent.Stats().GetAndClear()
+
+	// Attack wave detection runs in OnPostRequest and doesn't depend on the (500) status code
+	for range 20 {
+		r := httptest.NewRequest("GET", "/route?q=../../etc/passwd", http.NoBody)
+		r.RemoteAddr = "10.9.9.9:1234"
+		w := httptest.NewRecorder()
+
+		s.ServeHTTP(w, r)
+		require.Equal(t, http.StatusInternalServerError, w.Code)
+	}
+
+	require.Eventually(t, func() bool {
+		return agent.Stats().GetAndClear().Requests.AttackWaves.Total == 1
+	}, 100*time.Millisecond, 10*time.Millisecond)
+}
+
 func TestMiddlewareRecoversFromPanic(t *testing.T) {
 	s := newServer(t)
 	s.Use(zengf.GetMiddleware())
