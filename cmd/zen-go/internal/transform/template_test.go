@@ -61,10 +61,17 @@ func TestFunction_Argument_NoParams(t *testing.T) {
 	assert.Equal(t, "", f.Argument(0))
 }
 
-func TestFunction_Argument_UnnamedParam(t *testing.T) {
+func TestFunction_Argument_BlankIdentifier(t *testing.T) {
 	fn := parseFunc(t, `package p; func Foo(_ string) {}`)
 	f := &function{fn: fn}
 	assert.Equal(t, "_", f.Argument(0))
+}
+
+func TestFunction_Argument_UnnamedParams(t *testing.T) {
+	fn := parseFunc(t, `package p; func Foo(string, int) {}`)
+	f := &function{fn: fn}
+	assert.Empty(t, f.Argument(0))
+	assert.Empty(t, f.Argument(1))
 }
 
 func TestFunction_Receiver(t *testing.T) {
@@ -98,8 +105,11 @@ func TestFunction_Result_UnnamedReturns(t *testing.T) {
 	fn := parseFunc(t, `package p; func Foo() (int, error) { return 0, nil }`)
 	f := &function{fn: fn}
 
-	assert.Equal(t, "_aikido_r0", f.Result(0))
+	// Requesting only the second result must still name the first one for valid Go syntax.
 	assert.Equal(t, "_aikido_r1", f.Result(1))
+	firstResult := fn.Type.Results.List[0]
+	require.Len(t, firstResult.Names, 1)
+	assert.Equal(t, "_aikido_r0", firstResult.Names[0].Name)
 	assert.Equal(t, "", f.Result(2))
 }
 

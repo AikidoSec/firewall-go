@@ -11,6 +11,66 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestNewInstrumentor_LoadsRulesFromBothModules(t *testing.T) {
+	const rootRules = `rules:
+  - {id: root.wrap, type: wrap, match: 'example.com/dep.Run', template: '{{.}}'}
+  - {id: root.prepend, type: prepend, package: example, function: Run, template: 'println("root")'}
+  - {id: root.field, type: add-field, package: example, struct: Config, fields: [{name: Enabled, type: bool}]}
+`
+	const submoduleRules = `meta:
+  min-zen-go-version: 1.2.0
+rules:
+  - {id: submodule.prepend, type: prepend, package: example, function: Run, template: 'println("submodule")'}
+  - {id: submodule.decl, type: inject-decl, package: example, anchor: Run, template: 'var enabled bool'}
+  - {id: submodule.file, type: add-file, package: example, file: helper.go}
+`
+	const submodule = "github.com/AikidoSec/firewall-go/instrumentation/sources/example"
+	const goMod = `module github.com/AikidoSec/firewall-go
+
+go 1.26.0
+
+require ` + submodule + ` v1.0.0
+replace ` + submodule + ` => ./source
+`
+	t.Chdir(t.TempDir())
+	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOTOOLCHAIN", "local")
+	require.NoError(t, os.WriteFile("go.mod", []byte(goMod), 0o600))
+	require.NoError(t, os.Mkdir("instrumentation", 0o755))
+	require.NoError(t, os.Mkdir("source", 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join("source", "go.mod"), []byte("module "+submodule+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join("instrumentation", "zen.instrument.yml"), []byte(rootRules), 0o600))
+	submoduleRuleFile := filepath.Join("source", "zen.instrument.yml")
+	require.NoError(t, os.WriteFile(submoduleRuleFile, []byte(submoduleRules), 0o600))
+
+	t.Run("merges rules and preserves rule file order", func(t *testing.T) {
+		inst, err := NewInstrumentor("1.2.0")
+		require.NoError(t, err)
+		assert.Len(t, inst.WrapRules, 1)
+		assert.Len(t, inst.InjectDeclRules, 1)
+		assert.Len(t, inst.StructFieldRules, 1)
+		assert.Len(t, inst.AddFileRules, 1)
+		require.Len(t, inst.PrependRules, 2)
+		assert.Equal(t, "root.prepend", inst.PrependRules[0].ID)
+		assert.Equal(t, "submodule.prepend", inst.PrependRules[1].ID)
+		assert.Equal(t, [][]byte{[]byte(rootRules), []byte(submoduleRules)}, inst.SourceFiles)
+	})
+
+	t.Run("enforces the submodule minimum version", func(t *testing.T) {
+		_, err := NewInstrumentor("1.1.0")
+		require.ErrorContains(t, err, "requires zen-go >= v1.2.0")
+	})
+
+	t.Run("reports invalid rule files", func(t *testing.T) {
+		require.NoError(t, os.WriteFile(submoduleRuleFile, []byte("rules: ["), 0o600))
+		_, err := NewInstrumentor("1.2.0")
+		require.ErrorContains(t, err, "parsing YAML")
+		assert.Contains(t, err.Error(), submoduleRuleFile)
+	})
+}
+
 // testChiRules returns rules for testing chi instrumentation (with /v5 version in path)
 func testChiRules() []rules.WrapRule {
 	return []rules.WrapRule{

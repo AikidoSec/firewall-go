@@ -94,6 +94,40 @@ func TestFindModuleRoot_DeeplyNestedSubdirectory(t *testing.T) {
 	assert.Equal(t, dir, FindModuleRoot())
 }
 
+func TestFindInstrumentationDirs_FindsLocallyReplacedModules(t *testing.T) {
+	const rootModule = "github.com/AikidoSec/firewall-go"
+	const submodule = rootModule + "/instrumentation/sources/example"
+	const projectGoMod = `module example.com/app
+
+go 1.26.0
+
+require (
+	` + rootModule + ` v1.0.0
+	` + submodule + ` v1.0.0
+)
+
+replace ` + rootModule + ` => ./firewall
+replace ` + submodule + ` => ./source
+`
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	t.Chdir(dir)
+	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOTOOLCHAIN", "local")
+
+	rootRules := filepath.Join(dir, "firewall", "instrumentation")
+	sourceRules := filepath.Join(dir, "source")
+	require.NoError(t, os.MkdirAll(rootRules, 0o755))
+	require.NoError(t, os.Mkdir(sourceRules, 0o755))
+	require.NoError(t, os.WriteFile("go.mod", []byte(projectGoMod), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join("firewall", "go.mod"), []byte("module "+rootModule+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(sourceRules, "go.mod"), []byte("module "+submodule+"\n"), 0o600))
+
+	assert.Equal(t, []string{rootRules, sourceRules}, FindInstrumentationDirs())
+}
+
 func TestCollectInstrumentationDirs_InstrumentationIsFile(t *testing.T) {
 	// "instrumentation" exists but is a file, not a directory
 	rootDir := t.TempDir()
