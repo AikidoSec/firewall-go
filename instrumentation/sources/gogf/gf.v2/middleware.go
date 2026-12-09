@@ -1,6 +1,7 @@
 package gf
 
 import (
+	"context"
 	"sync"
 
 	zenhttp "github.com/AikidoSec/firewall-go/instrumentation/http"
@@ -11,6 +12,8 @@ import (
 
 var instrumented sync.Map
 
+type staticFileRequestKey struct{}
+
 // Instrument registers the Zen middleware on the server, once per server, and returns it.
 // It is part of the automatic instrumentation of ghttp.GetServer, which returns the same
 // server on every call for a given name.
@@ -20,6 +23,10 @@ func Instrument(s *ghttp.Server) *ghttp.Server {
 	}
 	if _, loaded := instrumented.LoadOrStore(s, struct{}{}); !loaded {
 		s.Use(GetMiddleware())
+
+		// GoFrame serves static files before it runs any middleware, but it does run hooks.
+		s.BindHookHandler("/*", ghttp.HookBeforeServe, beforeStaticFile)
+		s.BindHookHandler("/*", ghttp.HookAfterOutput, afterStaticFile)
 	}
 	return s
 }
@@ -43,16 +50,7 @@ func GetMiddleware() ghttp.HandlerFunc {
 			return
 		}
 
-		ip := zenhttp.GetClientIP(r.Request)
-
-		data := zenhttp.ContextDataFromRequest(r.Request)
-		data.Source = "goframe"
-		data.Route, data.RouteParams = matchedRoute(r)
-		data.RemoteAddress = &ip
-		data.Body = zenhttp.TryExtractBody(r.Request)
-
-		reqCtx := request.SetContext(r.Context(), data)
-		r.SetCtx(reqCtx)
+		reqCtx, ip := setContext(r)
 
 		// Write a possible response (i.e. geo-blocking, bot blocking)
 		if res := zenhttp.OnInitRequest(reqCtx); res != nil {
@@ -67,6 +65,58 @@ func GetMiddleware() ghttp.HandlerFunc {
 		request.Wrap(reqCtx, r.Middleware.Next)
 
 		zenhttp.OnPostRequest(reqCtx, r.Response.Status)
+	}
+}
+
+func setContext(r *ghttp.Request) (context.Context, string) {
+	ip := zenhttp.GetClientIP(r.Request)
+
+	data := zenhttp.ContextDataFromRequest(r.Request)
+	data.Source = "goframe"
+	data.Route, data.RouteParams = matchedRoute(r)
+	data.RemoteAddress = &ip
+	data.Body = zenhttp.TryExtractBody(r.Request)
+
+	reqCtx := request.SetContext(r.Context(), data)
+	r.SetCtx(reqCtx)
+
+	return reqCtx, ip
+}
+
+// servedAsStaticFile returns whether GoFrame serves the request straight from disk, in which
+// case no middleware runs.
+func servedAsStaticFile(r *ghttp.Request) bool {
+	if r.StaticFile == nil {
+		return false
+	}
+	// A directory is only served if there is no handler for it.
+	return !r.StaticFile.IsDir || r.GetServeHandler() == nil
+}
+
+// beforeStaticFile does what the middleware does before the request is served, for static files.
+func beforeStaticFile(r *ghttp.Request) {
+	if !zen.ShouldProtect() || !servedAsStaticFile(r) || request.HasContext(r.Context()) {
+		return
+	}
+
+	reqCtx, ip := setContext(r)
+	r.SetCtxVar(staticFileRequestKey{}, true)
+
+	if res := zenhttp.OnInitRequest(reqCtx); res != nil {
+		r.Response.WriteStatus(res.StatusCode, res.Message)
+		r.ExitAll()
+		return
+	}
+
+	if zenhttp.TrySidequest(r.Response.BufferWriter, r.Request, ip) {
+		r.ExitAll()
+	}
+}
+
+// afterStaticFile does what the middleware does after the request is served, for static files.
+func afterStaticFile(r *ghttp.Request) {
+	if r.GetCtxVar(staticFileRequestKey{}).Bool() {
+		zenhttp.OnPostRequest(r.Context(), r.Response.Status)
 	}
 }
 

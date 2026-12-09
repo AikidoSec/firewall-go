@@ -6,12 +6,16 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
 
 	_ "github.com/AikidoSec/firewall-go/instrumentation"
 	"github.com/AikidoSec/firewall-go/internal/agent"
+	"github.com/AikidoSec/firewall-go/internal/agent/aikido_types"
+	"github.com/AikidoSec/firewall-go/internal/agent/config"
 	"github.com/AikidoSec/firewall-go/internal/request"
 	"github.com/AikidoSec/firewall-go/zen"
 	"github.com/gogf/gf/v2/frame/g"
@@ -131,4 +135,38 @@ func TestRequestIsInstrumentedOnce(t *testing.T) {
 	assert.Never(t, func() bool {
 		return agent.Stats().GetAndClear().Requests.Total > 0
 	}, 200*time.Millisecond, 10*time.Millisecond, "request should only be counted once")
+}
+
+func TestStaticFilesAreAutomaticallyProtected(t *testing.T) {
+	require.NoError(t, zen.Protect())
+
+	block := true
+	config.UpdateServiceConfig(&aikido_types.CloudConfigData{Block: &block}, &aikido_types.ListsConfigData{
+		BlockedIPAddresses: []aikido_types.IPList{
+			{
+				Source:      "test",
+				Description: "blocked",
+				IPs:         []string{"203.0.113.7"},
+			},
+		},
+	})
+	t.Cleanup(func() {
+		noBlock := false
+		config.UpdateServiceConfig(&aikido_types.CloudConfigData{Block: &noBlock}, &aikido_types.ListsConfigData{})
+	})
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("hello"), 0o600))
+
+	s := configure(g.Server(uniqueName(t)))
+	s.SetServerRoot(dir)
+	start(t, s)
+
+	req := httptest.NewRequest("GET", "/hello.txt", http.NoBody)
+	req.RemoteAddr = "203.0.113.7:1234"
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.NotContains(t, w.Body.String(), "hello")
 }

@@ -6,9 +6,15 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	zengf "github.com/AikidoSec/firewall-go/instrumentation/sources/gogf/gf.v2"
+	"github.com/AikidoSec/firewall-go/internal/agent"
+	"github.com/AikidoSec/firewall-go/internal/agent/aikido_types"
+	"github.com/AikidoSec/firewall-go/internal/agent/config"
 	"github.com/AikidoSec/firewall-go/internal/request"
 	"github.com/gogf/gf/v2/net/ghttp"
 	"github.com/gogf/gf/v2/util/gmeta"
@@ -367,4 +373,99 @@ func TestMiddlewareRouteFallsBackToPath(t *testing.T) {
 		assert.Equal(t, "/hosted", route)
 		assert.Equal(t, http.StatusNotFound, status)
 	})
+}
+
+// GoFrame serves static files before it runs any middleware, so Zen has to protect them some other way.
+func TestStaticFilesAreProtected(t *testing.T) {
+	block := true
+	config.UpdateServiceConfig(&aikido_types.CloudConfigData{Block: &block}, &aikido_types.ListsConfigData{
+		BlockedIPAddresses: []aikido_types.IPList{
+			{
+				Source:      "test",
+				Description: "blocked",
+				IPs:         []string{"203.0.113.7"},
+			},
+		},
+	})
+	t.Cleanup(func() {
+		noBlock := false
+		config.UpdateServiceConfig(&aikido_types.CloudConfigData{Block: &noBlock}, &aikido_types.ListsConfigData{})
+	})
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("hello"), 0o600))
+
+	s := newServer(t)
+	s.SetServerRoot(dir)
+	zengf.Instrument(s)
+	s.BindHandler("GET:/dynamic", noop)
+	start(t, s)
+
+	serve := func(target string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", target, http.NoBody)
+		r.RemoteAddr = "203.0.113.7:1234"
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w
+	}
+
+	t.Run("blocked ip on dynamic route", func(t *testing.T) {
+		assert.Equal(t, http.StatusForbidden, serve("/dynamic").Code)
+	})
+
+	t.Run("blocked ip on static file", func(t *testing.T) {
+		w := serve("/hello.txt")
+
+		assert.Equal(t, http.StatusForbidden, w.Code)
+		assert.NotContains(t, w.Body.String(), "hello")
+	})
+}
+
+func TestStaticFilesAreReportedOnce(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "page.html"), []byte("hello"), 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "docs"), 0o750))
+
+	s := newServer(t)
+	s.SetServerRoot(dir)
+	zengf.Instrument(s)
+
+	var handledRoute string
+	s.BindHandler("GET:/docs", func(r *ghttp.Request) {
+		handledRoute = request.GetContext(r.Context()).Route
+	})
+	start(t, s)
+
+	t.Run("static file", func(t *testing.T) {
+		agent.Stats().GetAndClear()
+
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest("GET", "/page.html", http.NoBody))
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, "hello", w.Body.String())
+		requireRequestCountedOnce(t)
+	})
+
+	t.Run("directory with a handler", func(t *testing.T) {
+		agent.Stats().GetAndClear()
+
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest("GET", "/docs", http.NoBody))
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, "/docs", handledRoute)
+		requireRequestCountedOnce(t)
+	})
+}
+
+func requireRequestCountedOnce(t *testing.T) {
+	t.Helper()
+
+	require.Eventually(t, func() bool {
+		return agent.Stats().GetAndClear().Requests.Total == 1
+	}, 100*time.Millisecond, 10*time.Millisecond)
+	assert.Never(t, func() bool {
+		return agent.Stats().GetAndClear().Requests.Total > 0
+	}, 100*time.Millisecond, 10*time.Millisecond, "request should only be counted once")
 }
