@@ -22,6 +22,53 @@ func (f sidequestTestTransport) RoundTrip(r *http.Request) (*http.Response, erro
 	return f(r)
 }
 
+func TestSidequestForIP(t *testing.T) {
+	client := &cloud.Client{}
+	const listedIP = "192.0.2.1"
+	listed := map[netip.Addr]struct{}{netip.MustParseAddr(listedIP): {}}
+	enabled := &SidequestSnapshot{client: client, enabled: true, ips: listed}
+	previousClient := GetCloudClient()
+	previousSnapshot := sidequestSnapshot.Load()
+	t.Cleanup(func() {
+		SetCloudClient(previousClient)
+		sidequestSnapshot.Store(previousSnapshot)
+	})
+
+	for _, tt := range []struct {
+		name     string
+		snapshot *SidequestSnapshot
+		client   CloudClient
+		ip       string
+		wantIPs  bool
+		wantHit  bool
+	}{
+		{name: "no snapshot", client: client, ip: listedIP},
+		{name: "disabled", snapshot: &SidequestSnapshot{client: client, ips: listed}, client: client, ip: listedIP},
+		{name: "empty list", snapshot: &SidequestSnapshot{client: client, enabled: true}, client: client, ip: listedIP},
+		{name: "listed IP", snapshot: enabled, client: client, ip: listedIP, wantIPs: true, wantHit: true},
+		{name: "mapped IPv4", snapshot: enabled, client: client, ip: "::ffff:192.0.2.1", wantIPs: true, wantHit: true},
+		{name: "unlisted IP", snapshot: enabled, client: client, ip: "192.0.2.2", wantIPs: true},
+		{name: "malformed IP", snapshot: enabled, client: client, ip: "not-an-ip", wantIPs: true},
+		{name: "no active client", snapshot: enabled, ip: listedIP, wantIPs: true},
+		{name: "client changed", snapshot: enabled, client: &cloud.Client{}, ip: listedIP, wantIPs: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			sidequestSnapshot.Store(tt.snapshot)
+			SetCloudClient(tt.client)
+
+			require.Equal(t, tt.wantIPs, HasSidequestIPs())
+			snapshot, matchedClient := SidequestForIP(tt.ip)
+			if tt.wantHit {
+				require.Same(t, tt.snapshot, snapshot)
+				require.Same(t, client, matchedClient)
+			} else {
+				require.Nil(t, snapshot)
+				require.Nil(t, matchedClient)
+			}
+		})
+	}
+}
+
 func TestSidequestSnapshotRefresh(t *testing.T) {
 	const initial int64 = 1796040000000
 	for _, tt := range []struct {
@@ -62,9 +109,12 @@ func TestSidequestSnapshotRefresh(t *testing.T) {
 			sidequestSnapshot.Store(previous)
 			refreshSidequest(context.Background(), client)
 			if tt.wantUpdate {
-				require.Equal(t, initial+1, sidequestSnapshot.Load().updatedAt)
-				require.True(t, sidequestSnapshot.Load().enabled)
-				require.Equal(t, 100, sidequestSnapshot.Load().MaxInflightRequests)
+				snapshot := sidequestSnapshot.Load()
+				require.Equal(t, initial+1, snapshot.updatedAt)
+				require.True(t, snapshot.enabled)
+				require.Equal(t, 100*time.Millisecond, snapshot.Timeout)
+				require.Equal(t, 4096, snapshot.MaxBodySize)
+				require.Equal(t, 100, snapshot.MaxInflightRequests)
 			} else {
 				require.Same(t, previous, sidequestSnapshot.Load())
 			}
@@ -90,6 +140,10 @@ func TestApplySidequestIPsChanged(t *testing.T) {
 	for _, change := range []cloud.SidequestIPsChangedData{
 		{Added: []string{added.String()}, Removed: []string{removed.String()}, UpdatedAt: initial - 1},
 		{Added: []string{added.String()}, Removed: []string{removed.String()}, UpdatedAt: initial},
+		{Added: []string{}, Removed: []string{}},
+		{Added: nil, Removed: []string{removed.String()}, UpdatedAt: initial + 1},
+		{Added: []string{added.String()}, Removed: nil, UpdatedAt: initial + 1},
+		{Added: []string{"fe80::1%eth0"}, Removed: []string{}, UpdatedAt: initial + 1},
 		{Added: []string{added.String()}, Removed: []string{"192.0.2.0/24"}, UpdatedAt: initial + 1},
 		{Added: []string{"192.0.2.1"}, Removed: []string{"::ffff:192.0.2.1"}, UpdatedAt: initial + 1},
 	} {
