@@ -47,6 +47,7 @@ func GetMiddleware() ghttp.HandlerFunc {
 
 		data := zenhttp.ContextDataFromRequest(r.Request)
 		data.Source = "goframe"
+		data.Route, data.RouteParams = matchedRoute(r)
 		data.RemoteAddress = &ip
 		data.Body = zenhttp.TryExtractBody(r.Request)
 
@@ -67,4 +68,21 @@ func GetMiddleware() ghttp.HandlerFunc {
 
 		zenhttp.OnPostRequest(reqCtx, r.Response.Status)
 	}
+}
+
+// matchedRoute returns the pattern the request was routed to, as it was registered, together
+// with the values GoFrame captured for its parameters. GoFrame has already done the routing
+// when global middleware runs, so none of its pattern syntax needs to be parsed here.
+// The route is empty if no handler matched, in which case the request path is used.
+func matchedRoute(r *ghttp.Request) (string, map[string]string) {
+	matched := r.GetServeHandler()
+	if matched == nil || matched.Handler == nil || matched.Handler.Router == nil {
+		return "", nil
+	}
+
+	var params map[string]string
+	if len(matched.Values) > 0 {
+		params = matched.Values
+	}
+	return matched.Handler.Router.Uri, params
 }
