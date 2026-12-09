@@ -27,3 +27,6 @@ fiber-v2-postgres:
 
 fiber-v3-postgres:
   sql_dialect: postgres
+
+goframe-mysql:
+  sql_dialect: mysql
