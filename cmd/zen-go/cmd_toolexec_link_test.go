@@ -1,13 +1,40 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestToolexecLinkCommand_AddsBuildMarker(t *testing.T) {
+	importcfg := filepath.Join(t.TempDir(), "importcfg")
+	require.NoError(t, os.WriteFile(importcfg, []byte("# link config\n"), 0o600))
+	linker := createMockTool(t, "link", "echo")
+	var stdout, stderr bytes.Buffer
+
+	err := toolexecLinkCommand(&stdout, &stderr, linker, []string{"-importcfg", importcfg, "main.a"})
+
+	require.NoError(t, err, "linker stderr: %s", stderr.String())
+	want := []string{"-importcfg", importcfg, "-X", zenGoBuildFlag, "main.a"}
+	assert.Equal(t, strings.Join(want, " "), strings.TrimSpace(stdout.String()))
+}
+
+func TestToolexecLinkCommand_WarnsAndRunsLinkerWhenImportcfgIsMissing(t *testing.T) {
+	importcfg := filepath.Join(t.TempDir(), "missing-importcfg")
+	linker := createMockTool(t, "link", "success")
+	var stdout, stderr bytes.Buffer
+
+	err := toolexecLinkCommand(&stdout, &stderr, linker, []string{"-importcfg", importcfg, "main.a"})
+
+	require.NoError(t, err)
+	assert.Contains(t, stderr.String(), "zen-go: warning: failed to read importcfg")
+	assert.Contains(t, stdout.String(), "compiled successfully", "the linker should still run")
+}
 
 func TestExtractLinkerImportcfg(t *testing.T) {
 	tests := []struct {
