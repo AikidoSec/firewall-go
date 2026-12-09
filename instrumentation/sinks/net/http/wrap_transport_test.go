@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"testing"
 
 	zenhttp "github.com/AikidoSec/firewall-go/instrumentation/http"
@@ -41,35 +42,42 @@ func TestWrapTransport_NonHTTPTransport_IsWrapped(t *testing.T) {
 	assert.NotSame(t, rt, result, "custom RoundTrippers need response observation too")
 }
 
-func TestWrapTransport_CachesWrappedTransport(t *testing.T) {
-	originalDisabled := zen.IsDisabled()
-	defer zen.SetDisabled(originalDisabled)
-
-	require.NoError(t, zen.Protect())
-
-	originalClient := agent.GetCloudClient()
-	defer agent.SetCloudClient(originalClient)
-	agent.SetCloudClient(testutil.NewMockCloudClient())
-
-	// Clear cache from previous tests
-	wrappedTransports.Range(func(key, value any) bool {
-		wrappedTransports.Delete(key)
-		return true
-	})
+func TestWrapTransport_DoesNotModifyHTTPTransport(t *testing.T) {
+	protectCustomTransportTest(t)
 
 	tr := &http.Transport{}
-	result1 := WrapTransport(tr)
-	result2 := WrapTransport(tr)
-
-	assert.Same(t, result1, result2, "should return cached wrapper for repeated calls")
-	assert.NotSame(t, tr, result1, "should return a different instance than original")
-
-	wrapped, ok := result1.(*ssrfTransport)
-	assert.True(t, ok, "should return an *ssrfTransport")
+	wrapped, ok := WrapTransport(tr).(*ssrfTransport)
+	require.True(t, ok, "should return an *ssrfTransport")
 	assert.Same(t, tr, wrapped.inner, "inner transport should be the original, not a clone")
+	assert.Nil(t, tr.DialContext, "SSRF dialer is installed by ProtectTransport, not WrapTransport")
 }
 
-func TestWrapTransport_SetsForceAttemptHTTP2_WhenDialContextWasNil(t *testing.T) {
+func TestProtectTransport_InjectsOnce(t *testing.T) {
+	protectCustomTransportTest(t)
+
+	tr := &http.Transport{}
+	ProtectTransport(tr)
+
+	// Swap in a recognisable dialer: a second injection would wrap it again.
+	sentinel := func(context.Context, string, string) (net.Conn, error) { return nil, nil }
+	tr.DialContext = sentinel
+	ProtectTransport(tr)
+
+	assert.Equal(t, reflect.ValueOf(sentinel).Pointer(), reflect.ValueOf(tr.DialContext).Pointer())
+}
+
+// Installing the dialer while protection is off avoids modifying a transport
+// later, once it may already be dialing on another goroutine.
+func TestProtectTransport_InjectsWhileProtectionDisabled(t *testing.T) {
+	protectCustomTransportTest(t)
+	zen.SetDisabled(true)
+
+	tr := &http.Transport{}
+	ProtectTransport(tr)
+	assert.NotNil(t, tr.DialContext)
+}
+
+func TestProtectTransport_SetsForceAttemptHTTP2_WhenDialContextWasNil(t *testing.T) {
 	originalDisabled := zen.IsDisabled()
 	defer zen.SetDisabled(originalDisabled)
 
@@ -79,18 +87,18 @@ func TestWrapTransport_SetsForceAttemptHTTP2_WhenDialContextWasNil(t *testing.T)
 	defer agent.SetCloudClient(originalClient)
 	agent.SetCloudClient(testutil.NewMockCloudClient())
 
-	wrappedTransports.Range(func(key, value any) bool {
-		wrappedTransports.Delete(key)
+	protectedTransports.Range(func(key, value any) bool {
+		protectedTransports.Delete(key)
 		return true
 	})
 
 	tr := &http.Transport{}
 	assert.False(t, tr.ForceAttemptHTTP2)
-	WrapTransport(tr)
+	ProtectTransport(tr)
 	assert.True(t, tr.ForceAttemptHTTP2, "should set ForceAttemptHTTP2 when we inject DialContext onto a transport that had none")
 }
 
-func TestWrapTransport_PreservesForceAttemptHTTP2_WhenDialContextWasSet(t *testing.T) {
+func TestProtectTransport_PreservesForceAttemptHTTP2_WhenDialContextWasSet(t *testing.T) {
 	originalDisabled := zen.IsDisabled()
 	defer zen.SetDisabled(originalDisabled)
 
@@ -100,19 +108,19 @@ func TestWrapTransport_PreservesForceAttemptHTTP2_WhenDialContextWasSet(t *testi
 	defer agent.SetCloudClient(originalClient)
 	agent.SetCloudClient(testutil.NewMockCloudClient())
 
-	wrappedTransports.Range(func(key, value any) bool {
-		wrappedTransports.Delete(key)
+	protectedTransports.Range(func(key, value any) bool {
+		protectedTransports.Delete(key)
 		return true
 	})
 
 	var d net.Dialer
 	tr := &http.Transport{DialContext: d.DialContext}
 	assert.False(t, tr.ForceAttemptHTTP2)
-	WrapTransport(tr)
+	ProtectTransport(tr)
 	assert.False(t, tr.ForceAttemptHTTP2, "should not set ForceAttemptHTTP2 when transport already had a custom DialContext")
 }
 
-func TestWrapTransport_PreservesForceAttemptHTTP2_WhenTLSClientConfigWasSet(t *testing.T) {
+func TestProtectTransport_PreservesForceAttemptHTTP2_WhenTLSClientConfigWasSet(t *testing.T) {
 	originalDisabled := zen.IsDisabled()
 	defer zen.SetDisabled(originalDisabled)
 
@@ -122,14 +130,14 @@ func TestWrapTransport_PreservesForceAttemptHTTP2_WhenTLSClientConfigWasSet(t *t
 	defer agent.SetCloudClient(originalClient)
 	agent.SetCloudClient(testutil.NewMockCloudClient())
 
-	wrappedTransports.Range(func(key, value any) bool {
-		wrappedTransports.Delete(key)
+	protectedTransports.Range(func(key, value any) bool {
+		protectedTransports.Delete(key)
 		return true
 	})
 
 	tr := &http.Transport{TLSClientConfig: &tls.Config{}}
 	assert.False(t, tr.ForceAttemptHTTP2)
-	WrapTransport(tr)
+	ProtectTransport(tr)
 	assert.False(t, tr.ForceAttemptHTTP2, "should not set ForceAttemptHTTP2 when transport already had a TLSClientConfig")
 }
 
