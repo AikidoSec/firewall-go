@@ -248,6 +248,7 @@ jobs:
           - http-postgres
           - fiber-v2-postgres
           - fiber-v3-postgres
+          - goframe-mysql
 
     steps:
       - name: Checkout code

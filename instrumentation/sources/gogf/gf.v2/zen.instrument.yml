@@ -1,0 +1,14 @@
+meta:
+  name: gogf/gf
+  description: GoFrame is a modular, full-featured development framework for Go.
+
+rules:
+  - id: ghttp.GetServer
+    type: wrap
+    match: github.com/gogf/gf/v2/net/ghttp.GetServer
+    exclude:
+      - github.com/gogf/gf/v2/net/ghttp
+    imports:
+      zengf: github.com/AikidoSec/firewall-go/instrumentation/sources/gogf/gf.v2
+    template: |
+      zengf.Instrument({{.}})
