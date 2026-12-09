@@ -64,6 +64,70 @@ func createMockTool(t *testing.T, name string, behavior string) string {
 	return toolPath
 }
 
+func TestToolexecCompileCommand_PassesRewrittenSourceToCompiler(t *testing.T) {
+	const pkg = "github.com/AikidoSec/firewall-go"
+	const original = "package example\n\nfunc Run() {}\n"
+	const rule = `
+rules:
+  - id: example.run
+    type: prepend
+    package: github.com/AikidoSec/firewall-go
+    function: Run
+    template: 'println("instrumented")'
+`
+
+	// Stand in for the firewall-go module so the wrapper discovers the rule locally.
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOTOOLCHAIN", "local")
+
+	require.NoError(t, os.WriteFile("go.mod", []byte("module "+pkg+"\n"), 0o600))
+	require.NoError(t, os.Mkdir("instrumentation", 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join("instrumentation", "zen.instrument.yml"), []byte(rule), 0o600))
+	source := filepath.Join(dir, "run.go")
+	require.NoError(t, os.WriteFile(source, []byte(original), 0o600))
+
+	objdir := t.TempDir()
+	archive := filepath.Join(objdir, "_pkg_.a")
+	compiler := createMockTool(t, "compile", "echo")
+	var stdout, stderr bytes.Buffer
+	err := toolexecCompileCommand(&stdout, &stderr, compiler, []string{"-p", pkg, "-o", archive, source})
+	require.NoError(t, err, "compiler stderr: %s", stderr.String())
+
+	rewritten := filepath.Join(objdir, "zen-go", "src", "run.go")
+	assert.Equal(t, strings.Join([]string{"-p", pkg, "-o", archive, rewritten}, " "), strings.TrimSpace(stdout.String()))
+	transformed, err := os.ReadFile(rewritten)
+	require.NoError(t, err)
+	assert.Contains(t, string(transformed), `println("instrumented")`)
+	unchanged, err := os.ReadFile(source)
+	require.NoError(t, err)
+	assert.Equal(t, original, string(unchanged))
+}
+
+func TestToolexecCompileCommand_RejectsVersionMismatchBeforeCompiling(t *testing.T) {
+	const goMod = `module example.com/project
+
+require (
+    github.com/AikidoSec/firewall-go v1.2.0
+    github.com/AikidoSec/firewall-go/instrumentation/sources/gin-gonic/gin v1.1.0
+)
+`
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte(goMod), 0o600))
+	source := filepath.Join(dir, "example.go")
+	require.NoError(t, os.WriteFile(source, []byte("package example\n"), 0o600))
+
+	compiler := createMockTool(t, "compile", "success")
+	var stdout bytes.Buffer
+	err := toolexecCompileCommand(&stdout, io.Discard, compiler, []string{"-p", "example.com/project", source})
+	require.ErrorContains(t, err, "instrumentation package version mismatch")
+	assert.Contains(t, err.Error(), "github.com/AikidoSec/firewall-go/instrumentation/sources/gin-gonic/gin@v1.2.0")
+	assert.Empty(t, stdout.String(), "the compiler should not run")
+}
+
 func TestExtractFlag(t *testing.T) {
 	testCases := []struct {
 		name     string
