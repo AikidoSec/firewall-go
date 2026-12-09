@@ -105,6 +105,7 @@ func beforeStaticFile(r *ghttp.Request) {
 	if res := zenhttp.OnInitRequest(reqCtx); res != nil {
 		r.Response.WriteStatus(res.StatusCode, res.Message)
 		r.ExitAll()
+		return
 	}
 
 	if zenhttp.TrySidequest(r.Response.BufferWriter, r.Request, ip) {
