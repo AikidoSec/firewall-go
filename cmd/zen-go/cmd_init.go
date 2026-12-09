@@ -27,6 +27,7 @@ var (
 		{name: "echo/v5", description: "Echo v5 web framework", importPath: "github.com/AikidoSec/firewall-go/instrumentation/sources/labstack/echo.v5", goModulePath: "github.com/labstack/echo/v5"},
 		{name: "fiber/v2", description: "Fiber web framework", importPath: "github.com/AikidoSec/firewall-go/instrumentation/sources/gofiber/fiber.v2", goModulePath: "github.com/gofiber/fiber/v2"},
 		{name: "fiber/v3", description: "Fiber v3 web framework", importPath: "github.com/AikidoSec/firewall-go/instrumentation/sources/gofiber/fiber.v3", goModulePath: "github.com/gofiber/fiber/v3"},
+		{name: "goframe/v2", description: "GoFrame web framework", importPath: "github.com/AikidoSec/firewall-go/instrumentation/sources/gogf/gf.v2", goModulePath: "github.com/gogf/gf/v2"},
 		{name: "net/http", description: "Standard library (always included)", locked: true},
 	}
 

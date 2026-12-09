@@ -132,6 +132,7 @@ test-instrumentation-integration: test-db-start
 		instrumentation/sources/go-chi/chi.v5 \
 		instrumentation/sources/gofiber/fiber.v2 \
 		instrumentation/sources/gofiber/fiber.v3 \
+		instrumentation/sources/gogf/gf.v2 \
 		instrumentation/sources/labstack/echo.v4 \
 		instrumentation/sources/labstack/echo.v5 \
 		instrumentation/sinks/jackc/pgx.v5 \

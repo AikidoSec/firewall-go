@@ -5,48 +5,25 @@ import (
 	"net/http"
 	"strconv"
 
-	zenhttp "github.com/AikidoSec/firewall-go/instrumentation/http"
-	"github.com/AikidoSec/firewall-go/instrumentation/request"
 	"github.com/AikidoSec/firewall-go/zen"
 	"github.com/gogf/gf/v2/net/ghttp"
 )
 
-// ZenMiddleware sets the Zen request context from GoFrame's matched route,
-// applies IP/user blocking and rate limiting, and reports the response status.
-func ZenMiddleware(r *ghttp.Request) {
-	if !zen.ShouldProtect() {
-		zen.WarnIfNotProtected()
-		r.Middleware.Next()
-		return
-	}
-
-	data := zenhttp.ContextDataFromRequest(r.Request)
-	data.Source = "goframe"
-	if matched := r.GetServeHandler(); matched != nil && matched.Handler.Router != nil {
-		data.Route = matched.Handler.Router.Uri
-		data.RouteParams = matched.Values
-	}
-	ip := zenhttp.GetClientIP(r.Request)
-	data.RemoteAddress = &ip
-	data.Body = zenhttp.TryExtractBody(r.Request)
-
-	ctx := request.SetContext(r.Context(), data)
-	r.SetCtx(ctx)
-
-	if res := zenhttp.OnInitRequest(ctx); res != nil {
-		r.Response.WriteStatus(res.StatusCode, res.Message)
-		return
-	}
-
+func SetUserMiddleware(r *ghttp.Request) {
 	if user := r.GetHeader("user"); user != "" {
-		if _, err := zen.SetUser(ctx, user, "John Doe"); err != nil {
+		if _, err := zen.SetUser(r.Context(), user, "John Doe"); err != nil {
 			log.Println(err)
 			r.Response.WriteStatus(http.StatusInternalServerError, err.Error())
 			return
 		}
 	}
+	r.Middleware.Next()
+}
 
-	if blockResult := zen.ShouldBlockRequest(ctx); blockResult != nil {
+func RateLimitMiddleware(r *ghttp.Request) {
+	blockResult := zen.ShouldBlockRequest(r.Context())
+
+	if blockResult != nil {
 		switch blockResult.Type {
 		case "rate-limited":
 			message := "You are rate limited by Zen."
@@ -62,6 +39,5 @@ func ZenMiddleware(r *ghttp.Request) {
 		}
 	}
 
-	request.Wrap(ctx, r.Middleware.Next)
-	zenhttp.OnPostRequest(ctx, r.Response.Status)
+	r.Middleware.Next()
 }

@@ -20,7 +20,7 @@ func main() {
 
 	s := ghttp.GetServer()
 	s.SetAddr(":" + os.Getenv("PORT"))
-	s.BindMiddlewareDefault(ZenMiddleware)
+	s.Use(SetUserMiddleware, RateLimitMiddleware)
 
 	defineStaticRoutes(s)
 	defineAPIRoutes(s, db)

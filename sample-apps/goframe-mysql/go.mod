@@ -6,6 +6,7 @@ toolchain go1.26.11
 
 require (
 	github.com/AikidoSec/firewall-go v1.2.15
+	github.com/AikidoSec/firewall-go/instrumentation/sources/gogf/gf.v2 v0.0.0-00010101000000-000000000000
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/gogf/gf/v2 v2.10.7
 )
@@ -70,6 +71,8 @@ require (
 )
 
 replace github.com/AikidoSec/firewall-go => ../../
+
+replace github.com/AikidoSec/firewall-go/instrumentation/sources/gogf/gf.v2 => ../../instrumentation/sources/gogf/gf.v2
 
 replace github.com/AikidoSec/firewall-go/cmd/zen-go => ../../cmd/zen-go
 

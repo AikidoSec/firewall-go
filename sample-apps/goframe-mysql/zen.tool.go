@@ -1,4 +1,13 @@
+// This file was created by 'zen-go init', and is used to ensure the
+// go.mod file contains the necessary entries for repeatable builds.
+
 package main
 
-// Register Zen's built-in instrumentation, including the database/sql sink.
-import _ "github.com/AikidoSec/firewall-go/instrumentation"
+import (
+	// Ensures Aikido Zen instrumentation is present in go.mod
+	// Do not remove this unless you want to stop using Aikido.
+	_ "github.com/AikidoSec/firewall-go/instrumentation"
+
+	// Aikido Zen: Sources
+	_ "github.com/AikidoSec/firewall-go/instrumentation/sources/gogf/gf.v2"
+)
