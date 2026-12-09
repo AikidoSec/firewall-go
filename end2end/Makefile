@@ -34,7 +34,7 @@ test-interactive:
 		echo "❌ fzf is not installed. Install it with: brew install fzf"; \
 		exit 1; \
 	fi
-	@APPS=$$(find ../sample-apps -mindepth 1 -maxdepth 1 -type d ! -name databases -exec basename {} \; | fzf --multi --prompt="Select apps to test (TAB to select multiple): " --height=40% --border); \
+	@APPS=$$(find ../sample-apps -mindepth 1 -maxdepth 1 -type d ! -name databases ! -name shared -exec basename {} \; | fzf --multi --prompt="Select apps to test (TAB to select multiple): " --height=40% --border); \
 	if [ -z "$$APPS" ]; then \
 		echo "No apps selected"; \
 		exit 1; \
