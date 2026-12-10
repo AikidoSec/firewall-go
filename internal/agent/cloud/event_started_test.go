@@ -40,7 +40,7 @@ func TestSendStartEvent(t *testing.T) {
 		expectedConfig := &aikido_types.CloudConfigData{
 			Success:               true,
 			ServiceID:             123,
-			ConfigUpdatedAt:       time.Now().UnixMilli(),
+			ConfigUpdatedAt:       time.Now().Unix(),
 			HeartbeatIntervalInMS: 300000,
 			Endpoints:             []aikido_types.Endpoint{},
 			BlockedUserIds:        []string{},

@@ -35,7 +35,7 @@ func (c *Client) FetchConfigUpdatedAt() time.Time {
 		return time.Time{}
 	}
 
-	return time.UnixMilli(cloudConfigUpdatedAt.ConfigUpdatedAt)
+	return time.Unix(cloudConfigUpdatedAt.ConfigUpdatedAt, 0)
 }
 
 func (c *Client) FetchConfig() (*aikido_types.CloudConfigData, error) {

@@ -71,7 +71,7 @@ func setServiceConfig(cloudConfigFromAgent *aikido_types.CloudConfigData, listsC
 	serviceConfigMutex.Lock()
 	defer serviceConfigMutex.Unlock()
 
-	serviceConfig.ConfigUpdatedAt = time.UnixMilli(cloudConfigFromAgent.ConfigUpdatedAt)
+	serviceConfig.ConfigUpdatedAt = cloudConfigFromAgent.UpdatedAt()
 
 	var endpoints []Endpoint
 	for _, ep := range cloudConfigFromAgent.Endpoints {

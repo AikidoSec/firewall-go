@@ -214,19 +214,27 @@ func TestRefreshCloudConfig(t *testing.T) {
 	})
 
 	t.Run("fetches config when updated", func(t *testing.T) {
+		updatedAt := time.Now().Add(time.Hour).Truncate(time.Second)
+		config.UpdateServiceConfig(&aikido_types.CloudConfigData{ConfigUpdatedAt: updatedAt.Unix() - 1}, &aikido_types.ListsConfigData{})
+		t.Cleanup(func() {
+			config.UpdateServiceConfig(&aikido_types.CloudConfigData{}, &aikido_types.ListsConfigData{})
+		})
 		mock := &updatingMockCloudClient{
-			fetchConfigUpdatedAt: time.Now().Add(time.Hour),
+			fetchConfigUpdatedAt: updatedAt,
 			fetchConfigResult: &aikido_types.CloudConfigData{
-				ConfigUpdatedAt: time.Now().Add(time.Hour).UnixMilli(),
+				ConfigUpdatedAt: updatedAt.Unix(),
 			},
 		}
 		original := GetCloudClient()
 		SetCloudClient(mock)
 		t.Cleanup(func() { SetCloudClient(original) })
 
-		assert.NotPanics(t, func() {
-			refreshCloudConfig()
-		})
+		refreshCloudConfig()
+		assert.Equal(t, 1, mock.fetchConfigCallCount)
+		assert.Equal(t, updatedAt, config.GetCloudConfigUpdatedAt())
+
+		refreshCloudConfig()
+		assert.Equal(t, 1, mock.fetchConfigCallCount, "unchanged config should not be fetched again")
 	})
 }
 
@@ -247,7 +255,7 @@ func TestSendHeartbeatEvent(t *testing.T) {
 	t.Run("sends heartbeat event", func(t *testing.T) {
 		mock := &updatingMockCloudClient{
 			heartbeatResult: &aikido_types.CloudConfigData{
-				ConfigUpdatedAt: time.Now().Add(time.Hour).UnixMilli(),
+				ConfigUpdatedAt: time.Now().Add(time.Hour).Unix(),
 			},
 		}
 		original := GetCloudClient()
@@ -269,7 +277,7 @@ func TestRefreshCloudConfigIfNewer(t *testing.T) {
 		t.Cleanup(func() { SetCloudClient(original) })
 
 		assert.NotPanics(t, func() {
-			refreshCloudConfigIfNewer(time.Now().Add(time.Hour).UnixMilli())
+			refreshCloudConfigIfNewer(time.Now().Add(time.Hour).Unix())
 		})
 	})
 
@@ -279,7 +287,7 @@ func TestRefreshCloudConfigIfNewer(t *testing.T) {
 	}
 
 	t.Run("skips fetch when timestamp is not newer than stored", func(t *testing.T) {
-		futureTs := time.Now().Add(time.Hour).UnixMilli()
+		futureTs := time.Now().Add(time.Hour).Unix()
 		config.UpdateServiceConfig(
 			&aikido_types.CloudConfigData{ConfigUpdatedAt: futureTs},
 			&aikido_types.ListsConfigData{},
@@ -291,25 +299,29 @@ func TestRefreshCloudConfigIfNewer(t *testing.T) {
 		SetCloudClient(mock)
 		t.Cleanup(func() { SetCloudClient(original) })
 
-		refreshCloudConfigIfNewer(time.Now().UnixMilli())
+		refreshCloudConfigIfNewer(futureTs - 1)
+		refreshCloudConfigIfNewer(futureTs)
 		assert.Equal(t, 0, mock.fetchConfigCallCount)
 	})
 
 	t.Run("fetches and applies config when timestamp is newer", func(t *testing.T) {
-		resetConfigUpdatedAt(t)
+		updatedAt := time.Now().Unix()
+		config.UpdateServiceConfig(&aikido_types.CloudConfigData{ConfigUpdatedAt: updatedAt - 1}, &aikido_types.ListsConfigData{})
+		t.Cleanup(func() { resetConfigUpdatedAt(t) })
 		resetConfigRefreshThrottle(t)
 
 		mock := &updatingMockCloudClient{
 			fetchConfigResult: &aikido_types.CloudConfigData{
-				ConfigUpdatedAt: time.Now().Add(time.Hour).UnixMilli(),
+				ConfigUpdatedAt: updatedAt,
 			},
 		}
 		original := GetCloudClient()
 		SetCloudClient(mock)
 		t.Cleanup(func() { SetCloudClient(original) })
 
-		refreshCloudConfigIfNewer(time.Now().Add(time.Hour).UnixMilli())
+		refreshCloudConfigIfNewer(updatedAt)
 		assert.Equal(t, 1, mock.fetchConfigCallCount)
+		assert.Equal(t, time.Unix(updatedAt, 0), config.GetCloudConfigUpdatedAt())
 	})
 
 	t.Run("does not panic on fetch error", func(t *testing.T) {
@@ -324,7 +336,7 @@ func TestRefreshCloudConfigIfNewer(t *testing.T) {
 		t.Cleanup(func() { SetCloudClient(original) })
 
 		assert.NotPanics(t, func() {
-			refreshCloudConfigIfNewer(time.Now().Add(time.Hour).UnixMilli())
+			refreshCloudConfigIfNewer(time.Now().Add(time.Hour).Unix())
 		})
 		assert.Equal(t, 1, mock.fetchConfigCallCount)
 	})
@@ -336,22 +348,22 @@ func TestRefreshCloudConfigIfNewer(t *testing.T) {
 
 			mock := &updatingMockCloudClient{
 				fetchConfigResult: &aikido_types.CloudConfigData{
-					ConfigUpdatedAt: time.Now().Add(time.Hour).UnixMilli(),
+					ConfigUpdatedAt: time.Now().Add(time.Hour).Unix(),
 				},
 			}
 			original := GetCloudClient()
 			SetCloudClient(mock)
 			t.Cleanup(func() { SetCloudClient(original) })
 
-			refreshCloudConfigIfNewer(time.Now().Add(time.Hour).UnixMilli())
+			refreshCloudConfigIfNewer(time.Now().Add(time.Hour).Unix())
 			assert.Equal(t, 1, mock.fetchConfigCallCount)
 
-			refreshCloudConfigIfNewer(time.Now().Add(2 * time.Hour).UnixMilli())
+			refreshCloudConfigIfNewer(time.Now().Add(2 * time.Hour).Unix())
 			assert.Equal(t, 1, mock.fetchConfigCallCount, "second refresh within throttle window should be skipped")
 
 			time.Sleep(configRefreshThrottle)
 
-			refreshCloudConfigIfNewer(time.Now().Add(2 * time.Hour).UnixMilli())
+			refreshCloudConfigIfNewer(time.Now().Add(2 * time.Hour).Unix())
 			assert.Equal(t, 2, mock.fetchConfigCallCount, "refresh after throttle window should proceed")
 		})
 	})

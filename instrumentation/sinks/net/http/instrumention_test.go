@@ -138,7 +138,7 @@ func TestHTTPClientInstrumentation(t *testing.T) {
 
 	t.Run("blocks request when domain is in block list", func(t *testing.T) {
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 			Domains: []aikido_types.OutboundDomain{
 				{Hostname: serverHostname, Mode: "block"},
 			},
@@ -161,7 +161,7 @@ func TestHTTPClientInstrumentation(t *testing.T) {
 
 	t.Run("allows request when domain is in allow list", func(t *testing.T) {
 		cloudConfig := &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 			Domains: []aikido_types.OutboundDomain{
 				{Hostname: serverHostname, Mode: "allow"},
 			},
@@ -301,7 +301,7 @@ func TestHTTPClientInstrumentation_H2External(t *testing.T) {
 	// Allowlist the external host so zen doesn't block the outbound connection.
 	block := true
 	cloudConfig := &aikido_types.CloudConfigData{
-		ConfigUpdatedAt: time.Now().UnixMilli(),
+		ConfigUpdatedAt: time.Now().Unix(),
 		Domains: []aikido_types.OutboundDomain{
 			{Hostname: "postman-echo.com", Mode: "allow"},
 		},

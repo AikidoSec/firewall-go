@@ -131,7 +131,7 @@ func TestHandleStartEventConfig(t *testing.T) {
 		assert.False(t, config.IsExcludedFromRequestCount("/status"))
 
 		handleStartEventConfig(&internalMockCloudClient{}, &aikido_types.CloudConfigData{
-			ConfigUpdatedAt: time.Now().UnixMilli(),
+			ConfigUpdatedAt: time.Now().Unix(),
 			RequestCountExclusions: &aikido_types.RequestCountExclusions{
 				Exact: []string{"/status"}, Suffix: []string{"/healthz"},
 			},
@@ -160,7 +160,7 @@ func TestHandleStartEventConfig(t *testing.T) {
 			t.Cleanup(func() { SetCloudClient(original) })
 
 			cloudConfig := &aikido_types.CloudConfigData{
-				ConfigUpdatedAt: time.Now().Add(time.Hour).UnixMilli(),
+				ConfigUpdatedAt: time.Now().Add(time.Hour).Unix(),
 				EnabledFeatures: []string{"realtime_updates"},
 			}
 
@@ -189,7 +189,7 @@ func TestHandleStartEventConfig(t *testing.T) {
 			t.Cleanup(func() { SetCloudClient(original) })
 
 			cloudConfig := &aikido_types.CloudConfigData{
-				ConfigUpdatedAt: time.Now().Add(time.Hour).UnixMilli(),
+				ConfigUpdatedAt: time.Now().Add(time.Hour).Unix(),
 				EnabledFeatures: []string{"realtime_updates"},
 			}
 
@@ -220,7 +220,7 @@ func TestHandleStartEventConfig(t *testing.T) {
 			t.Cleanup(func() { SetCloudClient(original) })
 
 			cloudConfig := &aikido_types.CloudConfigData{
-				ConfigUpdatedAt: time.Now().Add(time.Hour).UnixMilli(),
+				ConfigUpdatedAt: time.Now().Add(time.Hour).Unix(),
 			}
 
 			handleStartEventConfig(mock, cloudConfig)
@@ -238,7 +238,7 @@ func TestAgentUninit(t *testing.T) {
 
 		mock := &updatingMockCloudClient{
 			heartbeatResult: &aikido_types.CloudConfigData{
-				ConfigUpdatedAt: time.Now().Add(time.Hour).UnixMilli(),
+				ConfigUpdatedAt: time.Now().Add(time.Hour).Unix(),
 			},
 		}
 		original := GetCloudClient()
