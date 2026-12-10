@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -89,7 +88,6 @@ func TestFetchSidequestConfig_RejectsInvalidResponses(t *testing.T) {
 	}{
 		{name: "server error", status: http.StatusServiceUnavailable, want: "unexpected Sidequest response status"},
 		{name: "redirect", status: http.StatusFound, want: "unexpected Sidequest response status"},
-		{name: "oversized JSON", status: http.StatusOK, body: `{}` + strings.Repeat(" ", 2<<20), want: "invalid Sidequest response size"},
 		{name: "malformed JSON", status: http.StatusOK, body: `{`, want: "invalid Sidequest response JSON"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

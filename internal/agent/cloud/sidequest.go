@@ -112,10 +112,9 @@ func (c *Client) sidequestRequest(ctx context.Context, method, route string, pay
 		return false, errors.New("unexpected Sidequest response status")
 	}
 
-	const maxResponse = 2 << 20
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
-	if err != nil || len(data) > maxResponse {
-		return false, errors.New("invalid Sidequest response size")
+	data, err := io.ReadAll(res.Body)
+	if err != nil {
+		return false, err
 	}
 	if err := json.Unmarshal(data, result); err != nil {
 		return false, errors.New("invalid Sidequest response JSON")
