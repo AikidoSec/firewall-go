@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +27,11 @@ type petController struct{}
 
 func (c *petController) Info(r *ghttp.Request) {}
 
+type shelfController struct{}
+
+func (c *shelfController) Index(r *ghttp.Request)  {}
+func (c *shelfController) Browse(r *ghttp.Request) {}
+
 type restController struct{}
 
 func (c *restController) Get(r *ghttp.Request)  {}
@@ -40,6 +46,36 @@ type metaRes struct{}
 func metaHandler(ctx context.Context, req *metaReq) (res *metaRes, err error) {
 	return &metaRes{}, nil
 }
+
+type createOrderReq struct {
+	gmeta.Meta `path:"/orders/create" method:"post"`
+	Customer   string `json:"customer"`
+}
+
+type createOrderRes struct {
+	Receipt string `json:"receipt"`
+}
+
+type itemReq struct {
+	gmeta.Meta `path:"/items/{sku}" method:"get"`
+}
+
+type itemRes struct{}
+
+type orderController struct {
+	createdFor string
+}
+
+func (c *orderController) Create(ctx context.Context, req *createOrderReq) (res *createOrderRes, err error) {
+	c.createdFor = req.Customer
+	return &createOrderRes{Receipt: "receipt"}, nil
+}
+
+func (c *orderController) Item(ctx context.Context, req *itemReq) (res *itemRes, err error) {
+	return &itemRes{}, nil
+}
+
+func passThrough(r *ghttp.Request) { r.Middleware.Next() }
 
 func noop(r *ghttp.Request) {}
 
@@ -342,6 +378,276 @@ func TestMiddlewareRoutePatterns(t *testing.T) {
 			assert.Equal(t, http.StatusOK, status)
 		})
 	}
+}
+
+func jsonRequest(method, target, body string) *http.Request {
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
+func TestMiddlewareGroupedControllerRoutes(t *testing.T) {
+	tests := []struct {
+		name       string
+		register   func(s *ghttp.Server)
+		req        *http.Request
+		wantRoute  string
+		wantParams map[string]string
+	}{
+		{
+			name: "prefixed group binds a controller with meta path",
+			register: func(s *ghttp.Server) {
+				s.Group("/shop", func(group *ghttp.RouterGroup) {
+					group.Bind(&orderController{})
+				})
+			},
+			req:       jsonRequest("POST", "/shop/orders/create", `{"customer":"dana"}`),
+			wantRoute: "/shop/orders/create",
+		},
+		{
+			name: "prefixed group binds a controller with a path param in meta",
+			register: func(s *ghttp.Server) {
+				s.Group("/shop", func(group *ghttp.RouterGroup) {
+					group.Bind(&orderController{})
+				})
+			},
+			req:        httptest.NewRequest("GET", "/shop/items/42", http.NoBody),
+			wantRoute:  "/shop/items/{sku}",
+			wantParams: map[string]string{"sku": "42"},
+		},
+		{
+			name: "group middleware and controller",
+			register: func(s *ghttp.Server) {
+				s.Group("/shop", func(group *ghttp.RouterGroup) {
+					group.Middleware(passThrough)
+					group.Bind(&orderController{})
+				})
+			},
+			req:       jsonRequest("POST", "/shop/orders/create", `{"customer":"dana"}`),
+			wantRoute: "/shop/orders/create",
+		},
+		{
+			name: "group with a param in its prefix binds a controller",
+			register: func(s *ghttp.Server) {
+				s.Group("/orgs/:org", func(group *ghttp.RouterGroup) {
+					group.Middleware(passThrough)
+					group.Bind(&orderController{})
+				})
+			},
+			req:        httptest.NewRequest("GET", "/orgs/acme/items/42", http.NoBody),
+			wantRoute:  "/orgs/:org/items/{sku}",
+			wantParams: map[string]string{"org": "acme", "sku": "42"},
+		},
+		{
+			name: "nested group binds a controller",
+			register: func(s *ghttp.Server) {
+				s.Group("/internal", func(api *ghttp.RouterGroup) {
+					api.Middleware(passThrough)
+					api.Group("/shop", func(group *ghttp.RouterGroup) {
+						group.Bind(&orderController{})
+					})
+				})
+			},
+			req:       jsonRequest("POST", "/internal/shop/orders/create", `{"customer":"dana"}`),
+			wantRoute: "/internal/shop/orders/create",
+		},
+		{
+			name: "group POST handler",
+			register: func(s *ghttp.Server) {
+				s.Group("/shop", func(group *ghttp.RouterGroup) {
+					group.POST("/archive/:ref", noop)
+				})
+			},
+			req:        httptest.NewRequest("POST", "/shop/archive/7", http.NoBody),
+			wantRoute:  "/shop/archive/:ref",
+			wantParams: map[string]string{"ref": "7"},
+		},
+		{
+			name: "group ALL handler",
+			register: func(s *ghttp.Server) {
+				s.Group("/shop", func(group *ghttp.RouterGroup) {
+					group.ALL("/archive/:ref", noop)
+				})
+			},
+			req:        httptest.NewRequest("DELETE", "/shop/archive/7", http.NoBody),
+			wantRoute:  "/shop/archive/:ref",
+			wantParams: map[string]string{"ref": "7"},
+		},
+		{
+			name: "group mixing Bind and handlers routes to the handler",
+			register: func(s *ghttp.Server) {
+				s.Group("/shop", func(group *ghttp.RouterGroup) {
+					group.Middleware(passThrough)
+					group.Bind(&orderController{})
+					group.GET("/archive/:ref", noop)
+				})
+			},
+			req:        httptest.NewRequest("GET", "/shop/archive/7", http.NoBody),
+			wantRoute:  "/shop/archive/:ref",
+			wantParams: map[string]string{"ref": "7"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			route, params, status := serveRoute(t, tt.register, tt.req)
+
+			assert.Equal(t, tt.wantRoute, route)
+			assert.Equal(t, tt.wantParams, params)
+			assert.Equal(t, http.StatusOK, status)
+		})
+	}
+}
+
+func TestMiddlewareGroupedMapAndObjectRoutes(t *testing.T) {
+	tests := []struct {
+		name       string
+		register   func(s *ghttp.Server)
+		req        *http.Request
+		wantRoute  string
+		wantParams map[string]string
+	}{
+		{
+			name: "group Map with a method and a param",
+			register: func(s *ghttp.Server) {
+				s.Group("/shop", func(group *ghttp.RouterGroup) {
+					group.Map(map[string]any{
+						"GET:/stock/:sku": noop,
+						"POST:/stock":     noop,
+					})
+				})
+			},
+			req:        httptest.NewRequest("GET", "/shop/stock/w-9", http.NoBody),
+			wantRoute:  "/shop/stock/:sku",
+			wantParams: map[string]string{"sku": "w-9"},
+		},
+		{
+			name: "group Map with a second method",
+			register: func(s *ghttp.Server) {
+				s.Group("/shop", func(group *ghttp.RouterGroup) {
+					group.Map(map[string]any{
+						"GET:/stock/:sku": noop,
+						"POST:/stock":     noop,
+					})
+				})
+			},
+			req:       httptest.NewRequest("POST", "/shop/stock", http.NoBody),
+			wantRoute: "/shop/stock",
+		},
+		{
+			name: "group Map with a braced param",
+			register: func(s *ghttp.Server) {
+				s.Group("/shop", func(group *ghttp.RouterGroup) {
+					group.Map(map[string]any{"GET:/bins/{bin}": noop})
+				})
+			},
+			req:        httptest.NewRequest("GET", "/shop/bins/b4", http.NoBody),
+			wantRoute:  "/shop/bins/{bin}",
+			wantParams: map[string]string{"bin": "b4"},
+		},
+		{
+			name: "group Map without a method",
+			register: func(s *ghttp.Server) {
+				s.Group("/shop", func(group *ghttp.RouterGroup) {
+					group.Map(map[string]any{"/bins/:bin": noop})
+				})
+			},
+			req:        httptest.NewRequest("PUT", "/shop/bins/b4", http.NoBody),
+			wantRoute:  "/shop/bins/:bin",
+			wantParams: map[string]string{"bin": "b4"},
+		},
+		{
+			name: "group ALLMap",
+			register: func(s *ghttp.Server) {
+				s.Group("/shop", func(group *ghttp.RouterGroup) {
+					group.ALLMap(map[string]any{"/bins/:bin": noop})
+				})
+			},
+			req:        httptest.NewRequest("PATCH", "/shop/bins/b4", http.NoBody),
+			wantRoute:  "/shop/bins/:bin",
+			wantParams: map[string]string{"bin": "b4"},
+		},
+		{
+			name: "group Map in a nested group",
+			register: func(s *ghttp.Server) {
+				s.Group("/internal", func(outer *ghttp.RouterGroup) {
+					outer.Group("/orgs/:org", func(group *ghttp.RouterGroup) {
+						group.Map(map[string]any{"GET:/stock/:sku": noop})
+					})
+				})
+			},
+			req:        httptest.NewRequest("GET", "/internal/orgs/acme/stock/w-9", http.NoBody),
+			wantRoute:  "/internal/orgs/:org/stock/:sku",
+			wantParams: map[string]string{"org": "acme", "sku": "w-9"},
+		},
+		{
+			name: "group ALL with an object method",
+			register: func(s *ghttp.Server) {
+				s.Group("/shop", func(group *ghttp.RouterGroup) {
+					group.ALL("/shelf", &shelfController{})
+				})
+			},
+			req:       httptest.NewRequest("GET", "/shop/shelf/browse", http.NoBody),
+			wantRoute: "/shop/shelf/browse",
+		},
+		{
+			name: "group ALL with an object index method",
+			register: func(s *ghttp.Server) {
+				s.Group("/shop", func(group *ghttp.RouterGroup) {
+					group.ALL("/shelf", &shelfController{})
+				})
+			},
+			req:       httptest.NewRequest("GET", "/shop/shelf", http.NoBody),
+			wantRoute: "/shop/shelf",
+		},
+		{
+			name: "group ALL with an object and middleware",
+			register: func(s *ghttp.Server) {
+				s.Group("/orgs/:org", func(group *ghttp.RouterGroup) {
+					group.Middleware(passThrough)
+					group.ALL("/shelf", &shelfController{})
+				})
+			},
+			req:        httptest.NewRequest("GET", "/orgs/acme/shelf/browse", http.NoBody),
+			wantRoute:  "/orgs/:org/shelf/browse",
+			wantParams: map[string]string{"org": "acme"},
+		},
+		{
+			name: "group REST",
+			register: func(s *ghttp.Server) {
+				s.Group("/shop", func(group *ghttp.RouterGroup) {
+					group.REST("/parcels/:id", &restController{})
+				})
+			},
+			req:        httptest.NewRequest("POST", "/shop/parcels/11", http.NoBody),
+			wantRoute:  "/shop/parcels/:id",
+			wantParams: map[string]string{"id": "11"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			route, params, status := serveRoute(t, tt.register, tt.req)
+
+			assert.Equal(t, tt.wantRoute, route)
+			assert.Equal(t, tt.wantParams, params)
+			assert.Equal(t, http.StatusOK, status)
+		})
+	}
+}
+
+func TestMiddlewareGroupedControllerReceivesRequestBody(t *testing.T) {
+	controller := &orderController{}
+
+	_, _, status := serveRoute(t, func(s *ghttp.Server) {
+		s.Group("/shop", func(group *ghttp.RouterGroup) {
+			group.Middleware(passThrough)
+			group.Bind(controller)
+		})
+	}, jsonRequest("POST", "/shop/orders/create", `{"customer":"dana"}`))
+
+	assert.Equal(t, http.StatusOK, status)
+	assert.Equal(t, "dana", controller.createdFor)
 }
 
 func TestMiddlewareRouteFallsBackToPath(t *testing.T) {
