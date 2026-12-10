@@ -11,7 +11,7 @@ import (
 	"github.com/AikidoSec/firewall-go/internal/agent/cloud"
 )
 
-const sidequestConfigFetchTimeout = 5 * time.Second
+const sidequestConfigFetchTimeout = 10 * time.Second
 
 type SidequestSnapshot struct {
 	updatedAt           int64
