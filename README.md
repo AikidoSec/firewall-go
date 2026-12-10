@@ -41,6 +41,7 @@ Zen operates autonomously on the same server as your Go app to:
 - ✅ [`Gin`](docs/gin.md)
 - ✅ [`Echo`](docs/echo.md) v4 and v5
 - ✅ [`Fiber`](docs/fiber.md) v2 and v3
+- ✅ [`GoFrame`](docs/goframe.md) v2
 
 ### Database drivers
 
@@ -131,6 +132,7 @@ Add middleware to enable user tracking and rate limiting for your framework:
 - [Gin](./docs/gin.md)
 - [Echo](./docs/echo.md)
 - [Fiber](./docs/fiber.md)
+- [GoFrame](./docs/goframe.md)
 
 ## Reporting to your Aikido Security dashboard
 
