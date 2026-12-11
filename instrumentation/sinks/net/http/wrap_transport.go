@@ -14,7 +14,7 @@ import (
 )
 
 // ssrfTransport wraps any http.RoundTripper for context propagation and redirect
-// tracking. DNS protection is injected separately for *http.Transport in WrapTransport.
+// tracking. DNS protection is injected separately for *http.Transport in ProtectTransport.
 // RoundTrip propagates the request context (including GLS) into the Go context
 // so that DialContext (which runs in a different goroutine) can access user input.
 type ssrfTransport struct {
@@ -98,19 +98,8 @@ func portFromURL(u *url.URL) uint32 {
 	}
 }
 
-var (
-	wrappedTransports sync.Map   // map[*http.Transport]*ssrfTransport
-	wrapMu            sync.Mutex // guards first-time DialContext injection per transport
-)
-
 // WrapTransport wraps an http.RoundTripper for context propagation and redirect
-// tracking. Only directly accessible *http.Transports receive DNS-level SSRF
-// protection, since custom RoundTrippers do not expose their dialers.
-// Standard transport wrappers are cached per original transport pointer.
-//
-// Rather than cloning the transport (which can interfere with HTTP/2 connection
-// state), we inject the SSRF DialContext directly onto the original transport.
-// This preserves the transport's existing h2 configuration.
+// tracking. DNS-level SSRF protection is installed by ProtectTransport.
 func WrapTransport(rt http.RoundTripper) http.RoundTripper {
 	if rt == nil || !zen.ShouldProtect() {
 		return rt
@@ -121,19 +110,42 @@ func WrapTransport(rt http.RoundTripper) http.RoundTripper {
 		return rt
 	}
 
-	t, ok := rt.(*http.Transport)
-	if !ok {
-		// Custom transports can be non-comparable, so do not use them as cache keys.
-		return &ssrfTransport{inner: rt}
+	return &ssrfTransport{inner: rt}
+}
+
+var (
+	protectedTransports sync.Map   // map[*http.Transport]struct{}
+	protectMu           sync.Mutex // guards first-time DialContext injection per transport
+)
+
+// ProtectTransport injects the SSRF DialContext into t. zen-go calls it at the
+// start of every (*http.Transport).RoundTrip, so it also covers transports
+// behind custom RoundTrippers or used directly, e.g. by httputil.ReverseProxy.
+//
+// net/http reads the dialer fields without locking on its own dial goroutines,
+// so they must only be written before the transport's first dial. Running here
+// first thing in RoundTrip, even while protection is off, guarantees that; the
+// injected dialer checks whether protection is on at dial time.
+//
+// Rather than cloning the transport (which can interfere with HTTP/2 connection
+// state), we inject the SSRF DialContext directly onto the original transport.
+func ProtectTransport(t *http.Transport) {
+	if t == nil {
+		return
+	}
+	// Stored only after the fields are written, so a hit here also means this
+	// goroutine sees the injected dialer.
+	if _, ok := protectedTransports.Load(t); ok {
+		return
 	}
 
 	// Mutex prevents two goroutines from both reading t.DialContext before
 	// either has written the SSRF wrapper back, which would cause double-wrapping.
-	wrapMu.Lock()
-	defer wrapMu.Unlock()
+	protectMu.Lock()
+	defer protectMu.Unlock()
 
-	if cached, ok := wrappedTransports.Load(t); ok {
-		return cached.(*ssrfTransport)
+	if _, ok := protectedTransports.Load(t); ok {
+		return
 	}
 
 	originalDialContext := t.DialContext
@@ -175,7 +187,5 @@ func WrapTransport(rt http.RoundTripper) http.RoundTripper {
 		t.ForceAttemptHTTP2 = true
 	}
 
-	wrapped := &ssrfTransport{inner: t}
-	wrappedTransports.Store(t, wrapped)
-	return wrapped
+	protectedTransports.Store(t, struct{}{})
 }

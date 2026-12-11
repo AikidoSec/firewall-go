@@ -23,7 +23,7 @@ import (
 func ssrfDialContext(originalDialContext func(ctx context.Context, network, addr string) (net.Conn, error)) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		conn, dialErr := originalDialContext(ctx, network, addr)
-		if dialErr != nil {
+		if dialErr != nil || !zen.ShouldProtect() {
 			return conn, dialErr
 		}
 
