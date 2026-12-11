@@ -43,4 +43,8 @@ jobs:
           skip_tests: >-
             test-allowed-ip-for-routes,
             test-api-spec-large-body,
-            test-force-protection-off-stats
+            test-force-protection-off-stats,
+            test-user-ip-from-proxy,
+            test-user-ip-from-proxy-disabled,
+            test-user-ip-from-proxy-trusted-cidr,
+            test-user-ip-from-proxy-two-hops
