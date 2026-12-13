@@ -11,6 +11,8 @@ import (
 )
 
 // GetMiddleware returns middleware that will create contexts of incoming requests.
+//
+//nolint:gocognit // Existing complexity.
 func GetMiddleware() func(next http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -15,7 +15,10 @@ linters:
     - bodyclose
     - gocritic
     - gosec
+    - gocognit
   settings:
+    gocognit:
+      min-complexity: 25
     errcheck:
       exclude-functions:
         - fmt.Fprint
@@ -34,6 +37,7 @@ linters:
           - bodyclose
           - errcheck
           - gosec
+          - gocognit
 
 formatters:
   enable:

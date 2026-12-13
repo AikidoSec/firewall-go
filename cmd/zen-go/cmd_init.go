@@ -143,6 +143,7 @@ func parseAndValidateList(flagValue string, available map[string]string, itemTyp
 	return result, nil
 }
 
+//nolint:gocognit // Existing complexity.
 func initCommand(stdout io.Writer, force, auto bool, sourcesFlag string, sourcesSet bool, sinksFlag string, sinksSet bool) error {
 	filename := "zen.tool.go"
 

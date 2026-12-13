@@ -66,6 +66,7 @@ func extractStringsFromUserInput(obj any, pathToPayload []pathPart) map[string]s
 	return results
 }
 
+//nolint:gocognit // Existing complexity.
 func extractStringsInto(obj any, path []pathPart, results map[string]string) {
 	switch v := obj.(type) {
 	case map[string]any:

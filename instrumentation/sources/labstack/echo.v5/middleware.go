@@ -11,6 +11,8 @@ import (
 
 // GetMiddleware returns middleware that will create contexts of incoming requests. If service is empty then the
 // default service name will be used.
+//
+//nolint:gocognit // Existing complexity.
 func GetMiddleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {

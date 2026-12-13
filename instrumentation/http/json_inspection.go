@@ -9,6 +9,8 @@ import (
 const maxJSONInspectionDepth = 10000
 
 // readInspectionJSONValue retains duplicate member values in arrays for scanning.
+//
+//nolint:gocognit // Existing complexity.
 func readInspectionJSONValue(dec *json.Decoder, depth int) (any, error) {
 	token, tokenErr := dec.Token()
 	if tokenErr != nil {
