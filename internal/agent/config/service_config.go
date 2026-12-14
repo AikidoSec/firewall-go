@@ -63,6 +63,7 @@ type ServiceConfigData struct {
 	RequestCountExclusionsSuffix    []string
 }
 
+//nolint:gocognit // Existing complexity.
 func setServiceConfig(cloudConfigFromAgent *aikido_types.CloudConfigData, listsConfig *aikido_types.ListsConfigData) {
 	if cloudConfigFromAgent == nil {
 		return

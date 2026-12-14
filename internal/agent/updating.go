@@ -68,6 +68,8 @@ func stopPolling() {
 }
 
 // runSSESubscription reconnects with exponential backoff and jitter until ctx is cancelled.
+//
+//nolint:gocognit // Existing complexity.
 func runSSESubscription(ctx context.Context) {
 	backoff := sseInitialBackoff
 	var lastSidequestRefreshAttemptAt time.Time

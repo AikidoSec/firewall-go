@@ -41,6 +41,8 @@ func (c *Client) SubscribeToConfigUpdates(ctx context.Context, onUpdate func(con
 }
 
 // SubscribeToRuntimeUpdates handles config and Sidequest IP events on the same stream.
+//
+//nolint:gocognit // Existing complexity.
 func (c *Client) SubscribeToRuntimeUpdates(ctx context.Context, onUpdate func(int64), onSidequestIPsChanged func(SidequestIPsChangedData)) error {
 	readCtx, cancelRead := context.WithCancel(ctx)
 	defer cancelRead()

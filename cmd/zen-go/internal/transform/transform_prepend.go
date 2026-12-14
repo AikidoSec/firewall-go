@@ -15,6 +15,8 @@ import (
 // TransformDeclsPrepend finds function declarations matching the prepend rule
 // and prepends statements to the function body.
 // Supports both methods (with receiver) and standalone functions (without receiver).
+//
+//nolint:gocognit // Existing complexity.
 func TransformDeclsPrepend(decls []ast.Decl, compilingPkg string, rule rules.PrependRule, modified *bool, importsToAdd map[string]string) error {
 	for _, decl := range decls {
 		fn, ok := decl.(*ast.FuncDecl)

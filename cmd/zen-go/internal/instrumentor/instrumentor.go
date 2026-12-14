@@ -84,6 +84,7 @@ type InstrumentFileResult struct {
 	LinkDeps []string          // import paths (for link-time dependencies via go:linkname)
 }
 
+//nolint:gocognit // Existing complexity.
 func (i *Instrumentor) InstrumentFile(filename string, compilingPkg string) (InstrumentFileResult, error) {
 	// Parse the file using go/parser
 	fset := token.NewFileSet()
