@@ -91,6 +91,7 @@ func TestMiddlewareAddsContext(t *testing.T) {
 		require.NotNil(t, ctx, "request context should be set")
 
 		assert.Equal(t, "fiber", ctx.Source)
+		assert.Equal(t, "http://example.com/route/foo?query=value", ctx.URL)
 		assert.Equal(t, map[string][]string{
 			"query": {"value"},
 		}, ctx.Query)
@@ -104,6 +105,7 @@ func TestMiddlewareAddsContext(t *testing.T) {
 	resp, err := app.Test(r)
 	require.NoError(t, err)
 	defer resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
 func TestMiddlewareSetsIPInContext(t *testing.T) {
