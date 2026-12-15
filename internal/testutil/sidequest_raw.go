@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -20,9 +21,19 @@ import (
 func TestSidequestRequestTargets(t *testing.T, serve func(ln net.Listener) (stop func())) {
 	t.Helper()
 	const watchedIP = "127.0.0.1"
+	decoyPaths := map[string]bool{"/decoy": true, "/a%2Fb": true, "/caf%C3%A9": true}
+	var mu sync.Mutex
+	var lookedUp string
 	startSidequestAgent(t, watchedIP, func(w http.ResponseWriter, r *http.Request) {
 		var query struct{ Path string }
-		if err := json.NewDecoder(r.Body).Decode(&query); err == nil && query.Path == "/decoy" {
+		if err := json.NewDecoder(r.Body).Decode(&query); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		lookedUp = query.Path
+		mu.Unlock()
+		if decoyPaths[query.Path] {
 			_, _ = io.WriteString(w, `{"kind":"decoy","status":202,"bodyBase64":"ZGVjb3k="}`)
 			return
 		}
@@ -33,13 +44,30 @@ func TestSidequestRequestTargets(t *testing.T, serve func(ln net.Listener) (stop
 	require.NoError(t, err)
 	t.Cleanup(serve(ln))
 
-	status, body := RawGet(t, ln.Addr().String(), "/decoy")
-	require.Equal(t, http.StatusAccepted, status)
-	require.Equal(t, "decoy", body)
+	// The path is looked up as sent on the wire: without the query, not decoded.
+	for _, tt := range []struct{ target, path string }{
+		{"/decoy", "/decoy"},
+		{"/decoy?a=1", "/decoy"},
+		{"/decoy?next=http://x/y", "/decoy"},
+		{"/a%2Fb", "/a%2Fb"},
+		{"/caf%C3%A9", "/caf%C3%A9"},
+	} {
+		for _, target := range []string{tt.target, "http://localhost" + tt.target} {
+			t.Run(target, func(t *testing.T) {
+				mu.Lock()
+				lookedUp = ""
+				mu.Unlock()
 
-	status, body = RawGet(t, ln.Addr().String(), "http://localhost/decoy")
-	require.Equal(t, http.StatusAccepted, status, "absolute-form request target bypassed Sidequest")
-	require.Equal(t, "decoy", body)
+				status, body := RawGet(t, ln.Addr().String(), target)
+
+				mu.Lock()
+				defer mu.Unlock()
+				require.Equal(t, tt.path, lookedUp)
+				require.Equal(t, http.StatusAccepted, status)
+				require.Equal(t, "decoy", body)
+			})
+		}
+	}
 }
 
 // RawGet sends a GET with target written verbatim as the request target, so
