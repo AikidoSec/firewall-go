@@ -37,7 +37,7 @@ func GetMiddleware() fiber.Handler {
 			RouteParams:   routeParams,
 			RemoteAddress: &ip,
 			Body:          extractBody(c),
-			URL:           c.Scheme() + "://" + c.Hostname() + c.OriginalURL(),
+			URL:           c.Scheme() + "://" + c.Hostname() + requestURI(c),
 			// Path and Method alias fasthttp's pooled request buffer; clone them so
 			// they stay valid after this request's buffer is reused.
 			Path:    strings.Clone(c.Path()),
@@ -79,7 +79,7 @@ func GetMiddleware() fiber.Handler {
 
 func trySidequest(c fiber.Ctx, ip string, streamingBody bool) (bool, error) {
 	req := c.Request()
-	path, _, _ := strings.Cut(c.OriginalURL(), "?")
+	path := string(req.URI().PathOriginal())
 	sqRequest := sidequest.Request{
 		IP: ip, Method: c.Method(), Path: path,
 		Header: func(name string) string { return c.Get(name) },
@@ -106,6 +106,17 @@ func trySidequest(c fiber.Ctx, ip string, streamingBody bool) (bool, error) {
 		return true, c.Status(decoy.Status).Send(nil)
 	}
 	return true, c.Status(decoy.Status).Send(decoy.Body)
+}
+
+// requestURI returns the path and query of the request target. Unlike
+// c.OriginalURL(), it drops the scheme and host of absolute-form targets.
+func requestURI(c fiber.Ctx) string {
+	uri := c.Request().URI()
+	path := string(uri.PathOriginal())
+	if query := uri.QueryString(); len(query) > 0 {
+		return path + "?" + string(query)
+	}
+	return path
 }
 
 // resolveRoute returns the route pattern and params of the endpoint that will

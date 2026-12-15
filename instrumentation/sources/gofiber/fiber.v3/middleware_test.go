@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -61,6 +62,29 @@ func TestSidequest(t *testing.T) {
 	testutil.TestSidequestRequests(t, func(r *http.Request) (*http.Response, error) {
 		return app.Test(r)
 	})
+}
+
+func TestSidequestAbsoluteFormRequestTarget(t *testing.T) {
+	testutil.TestSidequestRequestTargets(t, func(ln net.Listener) func() {
+		app := fiber.New()
+		app.Use(zenfiber.GetMiddleware())
+		app.All("/*", func(c fiber.Ctx) error { return c.SendString("real") })
+		go func() { _ = app.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true}) }()
+		return func() { _ = app.Shutdown() }
+	})
+}
+
+func TestMiddlewareURLForAbsoluteFormRequestTarget(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	require.NoError(t, err)
+	app := fiber.New()
+	app.Use(zenfiber.GetMiddleware())
+	app.All("/*", func(c fiber.Ctx) error { return c.SendString(request.GetContext(c.Context()).URL) })
+	go func() { _ = app.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true}) }()
+	t.Cleanup(func() { _ = app.Shutdown() })
+
+	_, url := testutil.RawGet(t, ln.Addr().String(), "http://localhost/route?a=1")
+	assert.Equal(t, "http://localhost/route?a=1", url)
 }
 
 func TestSidequestStreamingPost(t *testing.T) {

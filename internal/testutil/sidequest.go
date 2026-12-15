@@ -3,6 +3,7 @@ package testutil
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -48,14 +49,36 @@ func TestSidequestStreamingRequests(t *testing.T, serve func(*http.Request) (*ht
 	testSidequestRequests(t, serve, true)
 }
 
+// startSidequestAgent points the agent at a mock backend that enables Sidequest
+// for watchedIP. lookup serves the response and submit routes.
+func startSidequestAgent(t *testing.T, watchedIP string, lookup http.HandlerFunc) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/runtime/sidequest/config":
+			_, _ = fmt.Fprintf(w, `{"updatedAt":1796040000000,"enabled":true,"sidequestIPs":[%q],"responseTimeoutMs":500,"maxBodySizeBytes":4096,"maxInflightRequests":100}`, watchedIP)
+		case "/api/runtime/sidequest/response", "/api/runtime/sidequest/submit":
+			lookup(w, r)
+		default:
+			_, _ = io.WriteString(w, `{}`)
+		}
+	}))
+	t.Cleanup(server.Close)
+	previous := agent.GetCloudClient()
+	require.NoError(t, agent.Init(&aikido_types.EnvironmentConfigData{Endpoint: server.URL}, &aikido_types.AikidoConfigData{Token: "test-token"}))
+	t.Cleanup(func() {
+		require.NoError(t, agent.AgentUninit(context.Background()))
+		agent.SetCloudClient(previous)
+	})
+	require.Eventually(t, agent.HasSidequestIPs, time.Second, time.Millisecond)
+}
+
 func testSidequestRequests(t *testing.T, serve func(*http.Request) (*http.Response, error), streaming bool) {
 	t.Helper()
 	const watchedIP = "203.0.113.9"
 	var lookups, submissions atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	startSidequestAgent(t, watchedIP, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/runtime/sidequest/config":
-			_, _ = io.WriteString(w, `{"updatedAt":1796040000000,"enabled":true,"sidequestIPs":["203.0.113.9"],"responseTimeoutMs":500,"maxBodySizeBytes":4096,"maxInflightRequests":100}`)
 		case "/api/runtime/sidequest/response":
 			lookups.Add(1)
 			var query struct{ Path string }
@@ -81,18 +104,8 @@ func testSidequestRequests(t *testing.T, serve func(*http.Request) (*http.Respon
 			assert.Equal(t, "test-id", payload.ContinuationID)
 			assert.Equal(t, map[string]any{"value": "original"}, payload.BodyFields)
 			_, _ = io.WriteString(w, `{"kind":"decoy","status":201,"bodyBase64":"ZGVjb3k="}`)
-		default:
-			_, _ = io.WriteString(w, `{}`)
 		}
-	}))
-	t.Cleanup(server.Close)
-	previous := agent.GetCloudClient()
-	require.NoError(t, agent.Init(&aikido_types.EnvironmentConfigData{Endpoint: server.URL}, &aikido_types.AikidoConfigData{Token: "test-token"}))
-	t.Cleanup(func() {
-		require.NoError(t, agent.AgentUninit(context.Background()))
-		agent.SetCloudClient(previous)
 	})
-	require.Eventually(t, agent.HasSidequestIPs, time.Second, time.Millisecond)
 
 	type response struct {
 		status int
