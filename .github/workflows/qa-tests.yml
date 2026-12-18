@@ -42,7 +42,6 @@ jobs:
           app_port: 3000
           skip_tests: >-
             test-allowed-ip-for-routes,
-            test-api-spec-large-body,
             test-force-protection-off-stats,
             test-ipv6-rate-limiting,
             test-supported-features,

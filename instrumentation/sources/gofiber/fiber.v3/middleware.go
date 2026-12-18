@@ -37,6 +37,7 @@ func GetMiddleware() fiber.Handler {
 			RouteParams:   routeParams,
 			RemoteAddress: &ip,
 			Body:          extractBody(c),
+			ContentLength: int64(c.Request().Header.ContentLength()),
 			URL:           c.Scheme() + "://" + c.Hostname() + requestURI(c),
 			// Path and Method alias fasthttp's pooled request buffer; clone them so
 			// they stay valid after this request's buffer is reused.

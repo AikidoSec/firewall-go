@@ -73,6 +73,37 @@ func TestGetAPIInfo(t *testing.T) {
 		require.NotNil(t, result.Body.Schema)
 	})
 
+	t.Run("limits body schema without skipping query or auth", func(t *testing.T) {
+		config.CollectAPISchema = true
+		ctx := &request.Context{
+			Body:  map[string]any{"name": "test"},
+			Query: map[string][]string{"userId": {"123"}},
+			Headers: map[string][]string{
+				"content-type":  {"application/json"},
+				"authorization": {"Bearer token123"},
+			},
+			ContentLength: 1 << 20,
+		}
+
+		atLimit := GetAPIInfo(ctx)
+		require.NotNil(t, atLimit)
+		require.NotNil(t, atLimit.Body)
+		require.NotNil(t, atLimit.Query)
+		require.NotEmpty(t, atLimit.Auth)
+
+		ctx.ContentLength++
+		overLimit := GetAPIInfo(ctx)
+		require.NotNil(t, overLimit)
+		assert.Nil(t, overLimit.Body)
+		assert.Equal(t, atLimit.Query, overLimit.Query)
+		assert.Equal(t, atLimit.Auth, overLimit.Auth)
+
+		ctx.ContentLength = -1 // Unknown length preserves existing behavior.
+		unknownLength := GetAPIInfo(ctx)
+		require.NotNil(t, unknownLength)
+		assert.Equal(t, atLimit.Body, unknownLength.Body)
+	})
+
 	t.Run("returns query schema when query params present", func(t *testing.T) {
 		config.CollectAPISchema = true
 

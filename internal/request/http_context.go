@@ -20,6 +20,7 @@ type ContextData struct {
 	RouteParams   map[string]string
 	RemoteAddress *string
 	Body          any
+	ContentLength int64
 	URL           string
 	Path          string
 	Method        string
@@ -57,6 +58,7 @@ func SetContext(ctx context.Context, data ContextData) context.Context {
 		RouteParams:        routeParams,
 		RemoteAddress:      data.RemoteAddress,
 		Body:               data.Body,
+		ContentLength:      data.ContentLength,
 		Cookies:            data.Cookies,
 		Source:             data.Source,
 		Route:              route,
