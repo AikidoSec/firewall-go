@@ -24,6 +24,38 @@ func setupExcludedUsers(userIDs []string) {
 
 var fiveMinutesInMS = int(time.Duration(5 * time.Minute).Milliseconds())
 
+func TestShouldRateLimitRequestIPBuckets(t *testing.T) {
+	for _, tc := range []struct {
+		name, firstIP, secondIP string
+		shareBucket             bool
+	}{
+		{"same IPv6 prefix", "2001:db8:0:1::1", "2001:db8:0:1::2", true},
+		{"different IPv6 prefixes", "2001:db8:0:1::1", "2001:db8:0:2::1", false},
+		{"different IPv6 spelling", "2001:db8:0:1::1", "2001:0db8:0000:0001:abcd:0:0:2", true},
+		{"different IPv4 addresses", "192.0.2.1", "192.0.2.2", false},
+		{"mapped IPv4", "::ffff:192.0.2.1", "192.0.2.1", true},
+		{"mapped IPv4 in hex", "::ffff:c000:201", "192.0.2.1", true},
+		{"different mapped IPv4 addresses", "::ffff:192.0.2.1", "::ffff:192.0.2.2", false},
+		{"unparseable IP keeps its bucket", "invalid-ip", "invalid-ip", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rl := New()
+			rl.rateLimitingMap[endpointKey{Method: "GET", Route: "/api/test"}] = &endpointData{
+				Config: rateLimitConfig{MaxRequests: 1, WindowSizeInMS: fiveMinutesInMS},
+				Counts: make(map[entityKey]*slidingwindow.Window),
+			}
+
+			first := rl.ShouldRateLimitRequest("GET", "/api/test", "", tc.firstIP, "")
+			require.False(t, first.Block)
+			second := rl.ShouldRateLimitRequest("GET", "/api/test", "", tc.secondIP, "")
+			assert.Equal(t, tc.shareBucket, second.Block)
+			if tc.shareBucket {
+				assert.Equal(t, "ip", second.Trigger)
+			}
+		})
+	}
+}
+
 func TestShouldRateLimitRequest(t *testing.T) {
 	t.Run("non-existent route returns no block", func(t *testing.T) {
 		rl := New()
