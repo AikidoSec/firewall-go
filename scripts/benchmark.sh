@@ -13,7 +13,7 @@ BENCHTIME="${BENCHTIME:-1s}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-current_go_minor=$(go env GOVERSION | sed 's/^go1\.//' | cut -d. -f1)
+current_go_minor=$(go env GOVERSION | sed -E 's/^go1\.([0-9]+).*/\1/')
 
 # Directories containing at least one Benchmark function
 bench_dirs=$(grep -rl "func Benchmark" --include="*_test.go" . \
@@ -54,7 +54,7 @@ if [[ ${#root_pkgs[@]} -gt 0 ]]; then
 fi
 
 for m in "${!sub_bench_mods[@]}"; do
-    mod_minor=$(sed -n 's/^go 1\.//p' "$m/go.mod" | cut -d. -f1)
+    mod_minor=$(sed -nE 's/^go 1\.([0-9]+).*/\1/p' "$m/go.mod")
     if [[ -n "$mod_minor" ]] && ((mod_minor > current_go_minor)); then
         echo "Skipping $m benchmarks (requires go 1.$mod_minor, have go 1.$current_go_minor)"
         continue
