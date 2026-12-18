@@ -8,8 +8,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-func extractBody(c fiber.Ctx) any {
-	raw := c.Body()
+func extractBody(c fiber.Ctx, raw []byte) any {
 	if len(raw) == 0 {
 		return nil
 	}

@@ -45,7 +45,7 @@ func TrySidequest(w http.ResponseWriter, r *http.Request, ip string) bool {
 }
 
 func readSidequestBody(r *http.Request, limit int) []byte {
-	// TryExtractBody already captured these bytes. ReadAt leaves the app's reader untouched.
+	// Body extraction already captured these bytes. ReadAt leaves the app's reader untouched.
 	body, _ := r.Body.(*replayBody)
 	if body == nil || !body.complete {
 		return nil

@@ -9,6 +9,8 @@ import (
 	"github.com/AikidoSec/firewall-go/internal/request"
 )
 
+const maxBodySchemaSize = 1 << 20 // 1 MiB
+
 func GetAPIInfo(ctx *request.Context) *aikido_types.APISpec {
 	if !config.CollectAPISchema {
 		log.Debug("Collection of API Discovery was disabled.")
@@ -20,7 +22,7 @@ func GetAPIInfo(ctx *request.Context) *aikido_types.APISpec {
 	body := ctx.Body
 	query := ctx.Query
 	// Check body data
-	if body != nil && isObject(body) {
+	if ctx.ContentLength <= maxBodySchemaSize && body != nil && isObject(body) {
 		bodyType := getBodyDataType(ctx.Headers)
 		if bodyType == BodyTypeUndefined {
 			log.Debug("Body type is undefined -> no API schema!")

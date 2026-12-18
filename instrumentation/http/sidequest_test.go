@@ -28,7 +28,7 @@ func TestSidequestRequiresCompleteBody(t *testing.T) {
 			}
 			r := httptest.NewRequest(http.MethodPost, "/test", reader)
 			r.Header.Set("Content-Type", "application/json")
-			TryExtractBody(r)
+			TryExtractBodyWithSize(r)
 			body, ok := r.Body.(*replayBody)
 			require.True(t, ok)
 			require.Equal(t, tt.complete, body.complete)
