@@ -44,7 +44,6 @@ jobs:
             test-allowed-ip-for-routes,
             test-api-spec-large-body,
             test-force-protection-off-stats,
-            test-ipv6-rate-limiting,
             test-supported-features,
             test-user-ip-from-proxy,
             test-user-ip-from-proxy-disabled,

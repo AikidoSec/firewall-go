@@ -3,6 +3,7 @@ package ratelimiting
 import (
 	"context"
 	"log/slog"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -125,6 +126,21 @@ func (rl *RateLimiter) ShouldRateLimitRequest(method string, route string, user 
 	}
 }
 
+// ipRateLimitBucket groups native IPv6 addresses by /64. IPv4-mapped
+// addresses share the bucket of their corresponding IPv4 address.
+func ipRateLimitBucket(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+
+	addr = addr.Unmap()
+	if addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
+}
+
 func (rl *RateLimiter) checkEntity(method string, route string, kind entityKind, entityValue string) *Status {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
@@ -138,6 +154,9 @@ func (rl *RateLimiter) checkEntity(method string, route string, kind entityKind,
 	maxRequests := rateLimitingDataForRoute.Config.MaxRequests
 
 	key := entityKey{Kind: kind, Value: entityValue}
+	if kind == entityKindIP {
+		key.Value = ipRateLimitBucket(entityValue)
+	}
 	counts := getOrCreateCounts(rateLimitingDataForRoute.Counts, key,
 		int64(rateLimitingDataForRoute.Config.WindowSizeInMS), maxRequests)
 
