@@ -9,7 +9,17 @@ import (
 	"net/url"
 
 	"github.com/AikidoSec/firewall-go/internal/log"
+	"github.com/AikidoSec/firewall-go/internal/request"
 )
+
+// ExtractRequestBody populates the parsed body and its size for request metadata.
+// The captured byte count covers requests without a Content-Length, such as chunked requests.
+func ExtractRequestBody(req *http.Request, data *request.ContextData) {
+	data.Body = TryExtractBody(req)
+	if body, ok := req.Body.(*replayBody); ok {
+		data.ContentLength = max(data.ContentLength, body.size)
+	}
+}
 
 // TryExtractBody attempts to extract body data from a request using both JSON
 // and form parsers, returning whichever finds data. Both are always attempted
@@ -31,7 +41,7 @@ func TryExtractBody(req *http.Request) any {
 	_, _ = io.Copy(io.Discard, tee)
 	body := buf.Bytes()
 
-	req.Body = &replayBody{Reader: bytes.NewReader(body), Closer: originalBody, complete: tracked.complete && !tracked.failed}
+	req.Body = &replayBody{Reader: bytes.NewReader(body), Closer: originalBody, size: int64(len(body)), complete: tracked.complete && !tracked.failed}
 	if len(body) == 0 {
 		// Outer middleware may have already parsed and consumed the body.
 		return copyParsedFormBody(req)
@@ -77,6 +87,7 @@ func copyParsedFormBody(req *http.Request) any {
 type replayBody struct {
 	io.Reader
 	io.Closer
+	size     int64
 	complete bool
 }
 

@@ -30,14 +30,15 @@ func GetMiddleware() fiber.Handler {
 		route, routeParams := resolveRoute(c)
 		// Body inspection can drain a stream; don't use it for Sidequest forms afterwards.
 		streamingBody := c.Request().IsBodyStream()
+		rawBody := c.Body()
 
 		reqCtx := request.SetContext(c.UserContext(), request.ContextData{
 			Source:        "fiber",
 			Route:         route,
 			RouteParams:   routeParams,
 			RemoteAddress: &ip,
-			Body:          extractBody(c),
-			ContentLength: int64(c.Request().Header.ContentLength()),
+			Body:          extractBody(c, rawBody),
+			ContentLength: int64(max(c.Request().Header.ContentLength(), len(rawBody))),
 			URL:           c.Protocol() + "://" + c.Hostname() + requestURI(c),
 			// Path and Method alias fasthttp's pooled request buffer; clone them so
 			// they stay valid after this request's buffer is reused.

@@ -37,7 +37,7 @@ func GetMiddleware() gin.HandlerFunc {
 		data.Route = c.FullPath()
 		data.RouteParams = routeParams
 		data.RemoteAddress = &ip
-		data.Body = zenhttp.TryExtractBody(c.Request)
+		zenhttp.ExtractRequestBody(c.Request, &data)
 
 		reqCtx := request.SetContext(c.Request.Context(), data)
 		c.Request = c.Request.WithContext(reqCtx)

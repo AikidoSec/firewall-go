@@ -40,7 +40,7 @@ func Middleware(orig func(w http.ResponseWriter, r *http.Request)) func(w http.R
 		data.Route = pattern
 		data.RouteParams = extractRouteParams(r, pattern)
 		data.RemoteAddress = &ip
-		data.Body = zenhttp.TryExtractBody(r)
+		zenhttp.ExtractRequestBody(r, &data)
 
 		ctx := request.SetContext(r.Context(), data)
 

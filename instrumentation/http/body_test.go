@@ -15,6 +15,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestExtractRequestBodyCountsBytesWithoutContentLength(t *testing.T) {
+	payload := `{"name":"test"}`
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(payload))
+	req.ContentLength = -1
+	req.TransferEncoding = []string{"chunked"}
+	data := ContextDataFromRequest(req)
+
+	ExtractRequestBody(req, &data)
+
+	assert.Equal(t, int64(len(payload)), data.ContentLength)
+	assert.Equal(t, map[string]any{"name": "test"}, data.Body)
+	assert.EqualValues(t, -1, req.ContentLength)
+	replayed, err := io.ReadAll(req.Body)
+	require.NoError(t, err)
+	assert.Equal(t, payload, string(replayed))
+}
+
 func TestTryExtractBodyPreservesClose(t *testing.T) {
 	closeErr := errors.New("close failed")
 
