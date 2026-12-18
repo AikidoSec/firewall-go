@@ -41,9 +41,7 @@ jobs:
           dockerfile_path: ./zen-demo-go/Dockerfile
           app_port: 3000
           skip_tests: >-
-            test-allowed-ip-for-routes,
             test-api-spec-large-body,
-            test-force-protection-off-stats,
             test-supported-features,
             test-user-ip-from-proxy,
             test-user-ip-from-proxy-disabled,
