@@ -11,7 +11,7 @@ jobs:
   test:
     strategy:
       matrix:
-        go-version: ["1.26", "1.27"]
+        go-version: ["1.26", "1.27", "1.28.0-rc.1"]
         os:
           - runner: ubuntu-24.04
             name: ubuntu-x86_64
@@ -89,7 +89,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        go-version: ["1.26", "1.27"]
+        go-version: ["1.26", "1.27", "1.28.0-rc.1"]
       fail-fast: false
     name: test-instrumentation-unit (Go ${{ matrix.go-version }})
     steps:
@@ -141,7 +141,7 @@ jobs:
 
     strategy:
       matrix:
-        go-version: ["1.26", "1.27"]
+        go-version: ["1.26", "1.27", "1.28.0-rc.1"]
       fail-fast: false
 
     name: test-instrumentation-integration (Go ${{ matrix.go-version }})
