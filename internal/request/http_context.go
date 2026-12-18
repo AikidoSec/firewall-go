@@ -20,7 +20,7 @@ type ContextData struct {
 	RouteParams   map[string]string
 	RemoteAddress *string
 	Body          any
-	ContentLength int64
+	ContentLength int64 // Best known body length: declared Content-Length or captured bytes, whichever is larger.
 	URL           string
 	Path          string
 	Method        string

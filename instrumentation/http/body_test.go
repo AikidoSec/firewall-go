@@ -15,17 +15,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestExtractRequestBodyCountsBytesWithoutContentLength(t *testing.T) {
+func TestTryExtractBodyWithSizeCountsBytesWithoutContentLength(t *testing.T) {
 	payload := `{"name":"test"}`
 	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(payload))
 	req.ContentLength = -1
 	req.TransferEncoding = []string{"chunked"}
-	data := ContextDataFromRequest(req)
+	body, size := TryExtractBodyWithSize(req)
 
-	ExtractRequestBody(req, &data)
-
-	assert.Equal(t, int64(len(payload)), data.ContentLength)
-	assert.Equal(t, map[string]any{"name": "test"}, data.Body)
+	assert.Equal(t, int64(len(payload)), size)
+	assert.Equal(t, map[string]any{"name": "test"}, body)
 	assert.EqualValues(t, -1, req.ContentLength)
 	replayed, err := io.ReadAll(req.Body)
 	require.NoError(t, err)
@@ -51,7 +49,7 @@ func TestTryExtractBodyPreservesClose(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/test", body)
 			req.Header.Set("Content-Type", tc.contentType)
 
-			TryExtractBody(req)
+			TryExtractBodyWithSize(req)
 
 			assert.Zero(t, body.closes)
 			restored, err := io.ReadAll(req.Body)
@@ -140,7 +138,7 @@ func TestTryExtractBody(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(jsonBody))
 		req.Header.Set("Content-Type", "application/json")
 
-		result := TryExtractBody(req)
+		result, _ := TryExtractBodyWithSize(req)
 
 		assert.NotNil(t, result)
 	})
@@ -152,7 +150,7 @@ func TestTryExtractBody(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(formData.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-		result := TryExtractBody(req)
+		result, _ := TryExtractBodyWithSize(req)
 
 		assert.NotNil(t, result)
 		formValues, ok := result.(url.Values)
@@ -164,7 +162,7 @@ func TestTryExtractBody(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader("some data"))
 		req.Header.Set("Content-Type", "multipart/form-data") // Missing boundary
 
-		result := TryExtractBody(req)
+		result, _ := TryExtractBodyWithSize(req)
 
 		assert.Nil(t, result)
 	})
@@ -172,7 +170,7 @@ func TestTryExtractBody(t *testing.T) {
 	t.Run("returns nil when no body", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/test", http.NoBody)
 
-		result := TryExtractBody(req)
+		result, _ := TryExtractBodyWithSize(req)
 
 		assert.Nil(t, result)
 	})
@@ -181,7 +179,7 @@ func TestTryExtractBody(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(`{"field":"malicious","field":null}`))
 		req.Header.Set("Content-Type", "application/json")
 
-		result := TryExtractBody(req)
+		result, _ := TryExtractBodyWithSize(req)
 
 		assert.Equal(t, map[string]any{"field": []any{"malicious", nil}}, result)
 	})
@@ -190,7 +188,7 @@ func TestTryExtractBody(t *testing.T) {
 		body := `{"field":"attack","field":null}=form-value`
 		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		result := TryExtractBody(req)
+		result, _ := TryExtractBodyWithSize(req)
 		assert.Equal(t, []any{
 			map[string]any{"field": []any{"attack", nil}},
 			url.Values{`{"field":"attack","field":null}`: {"form-value"}},
@@ -211,7 +209,7 @@ func TestTryExtractBodyBypassVectors(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader("{}\n"+body.String()))
 		req.Header.Set("Content-Type", writer.FormDataContentType())
 
-		result := TryExtractBody(req)
+		result, _ := TryExtractBodyWithSize(req)
 
 		combined, ok := result.([]any)
 		require.True(t, ok, "got %T: %v", result, result)
@@ -231,7 +229,7 @@ func TestTryExtractBodyBypassVectors(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(`{"key":"val"}`+"\n"+body.String()))
 		req.Header.Set("Content-Type", writer.FormDataContentType())
 
-		result := TryExtractBody(req)
+		result, _ := TryExtractBodyWithSize(req)
 
 		combined, ok := result.([]any)
 		require.True(t, ok, "got %T: %v", result, result)
@@ -253,7 +251,7 @@ func TestTryExtractBodyBypassVectors(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader("[]\n"+body.String()))
 		req.Header.Set("Content-Type", writer.FormDataContentType())
 
-		result := TryExtractBody(req)
+		result, _ := TryExtractBodyWithSize(req)
 
 		combined, ok := result.([]any)
 		require.True(t, ok, "got %T: %v", result, result)
@@ -268,7 +266,7 @@ func TestTryExtractBodyBypassVectors(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(`{"name":"injected"}`))
 		req.Header.Set("Content-Type", "multipart/form-data; boundary=----boundary")
 
-		result := TryExtractBody(req)
+		result, _ := TryExtractBodyWithSize(req)
 
 		resultMap, ok := result.(map[string]interface{})
 		require.True(t, ok, "expected map, got %T: %v", result, result)
@@ -280,7 +278,7 @@ func TestTryExtractBodyBypassVectors(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 
-		result := TryExtractBody(req)
+		result, _ := TryExtractBodyWithSize(req)
 
 		resultSlice, ok := result.([]interface{})
 		require.True(t, ok, "expected []interface{} for NDJSON body, got %T: %v", result, result)
@@ -301,7 +299,7 @@ func TestBodyStillReadableAfterExtraction(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(originalBody))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-		TryExtractBody(req)
+		TryExtractBodyWithSize(req)
 
 		bodyBytes, err := io.ReadAll(req.Body)
 		require.NoError(t, err)
@@ -318,7 +316,7 @@ func TestBodyStillReadableAfterExtraction(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/test", bytes.NewReader(originalBody))
 		req.Header.Set("Content-Type", writer.FormDataContentType())
 
-		TryExtractBody(req)
+		TryExtractBodyWithSize(req)
 
 		bodyBytes, err := io.ReadAll(req.Body)
 		require.NoError(t, err)
@@ -330,14 +328,14 @@ func TestBodyStillReadableAfterExtraction(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(originalBody))
 		req.Header.Set("Content-Type", "multipart/form-data") // Missing boundary
 
-		TryExtractBody(req)
+		TryExtractBodyWithSize(req)
 
 		bodyBytes, err := io.ReadAll(req.Body)
 		require.NoError(t, err)
 		assert.Equal(t, originalBody, string(bodyBytes))
 	})
 
-	t.Run("body readable after TryExtractBody with form", func(t *testing.T) {
+	t.Run("body readable after extracting form", func(t *testing.T) {
 		formData := url.Values{}
 		formData.Set("username", "bob")
 		originalBody := formData.Encode()
@@ -345,19 +343,19 @@ func TestBodyStillReadableAfterExtraction(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(originalBody))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-		TryExtractBody(req)
+		TryExtractBodyWithSize(req)
 
 		bodyBytes, err := io.ReadAll(req.Body)
 		require.NoError(t, err)
 		assert.Equal(t, originalBody, string(bodyBytes))
 	})
 
-	t.Run("body readable after TryExtractBody with JSON", func(t *testing.T) {
+	t.Run("body readable after extracting JSON", func(t *testing.T) {
 		originalBody := `{"username":"alice","email":"test@example.com"}`
 		req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(originalBody))
 		req.Header.Set("Content-Type", "application/json")
 
-		TryExtractBody(req)
+		TryExtractBodyWithSize(req)
 
 		bodyBytes, err := io.ReadAll(req.Body)
 		require.NoError(t, err)
@@ -393,7 +391,7 @@ func TestTryExtractBodyPreservesFormState(t *testing.T) {
 			originalPostForm := req.PostForm
 			originalMultipartForm := req.MultipartForm
 
-			result := TryExtractBody(req)
+			result, _ := TryExtractBodyWithSize(req)
 
 			assert.Equal(t, url.Values{"username": {"mallory"}}, result)
 			assert.Equal(t, originalForm, req.Form)
@@ -423,7 +421,8 @@ func TestTryExtractBodyRetainsConsumedForm(t *testing.T) {
 			req.MultipartForm = &multipart.Form{Value: map[string][]string{"username": {"alice", "bob"}}}
 			originalMultipartForm := req.MultipartForm
 
-			result, ok := TryExtractBody(req).(url.Values)
+			body, _ := TryExtractBodyWithSize(req)
+			result, ok := body.(url.Values)
 			require.True(t, ok)
 			assert.Equal(t, req.PostForm, result)
 			assert.NotContains(t, result, "query", "query parameters are not body fields")
@@ -450,7 +449,7 @@ func TestTryExtractBodyPreservesDownstreamFormMiddleware(t *testing.T) {
 				req := httptest.NewRequest(http.MethodPost, "/signup", strings.NewReader(body))
 				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 				if tc.inspect {
-					result := TryExtractBody(req)
+					result, _ := TryExtractBodyWithSize(req)
 					require.Equal(t, mustParseQuery(t, body), result)
 				}
 				assert.Nil(t, req.Form, "inspection must not populate the application's form cache")
@@ -525,7 +524,7 @@ func TestTryExtractBodyRestoresBody(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", tc.contentType)
 
-			TryExtractBody(req)
+			TryExtractBodyWithSize(req)
 
 			restored, err := io.ReadAll(req.Body)
 			require.NoError(t, err)

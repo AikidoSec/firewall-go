@@ -75,7 +75,9 @@ func setContext(r *ghttp.Request) (context.Context, string) {
 	data.Source = "goframe"
 	data.Route, data.RouteParams = matchedRoute(r)
 	data.RemoteAddress = &ip
-	zenhttp.ExtractRequestBody(r.Request, &data)
+	body, size := zenhttp.TryExtractBodyWithSize(r.Request)
+	data.Body = body
+	data.ContentLength = max(data.ContentLength, size)
 
 	reqCtx := request.SetContext(r.Context(), data)
 	r.SetCtx(reqCtx)

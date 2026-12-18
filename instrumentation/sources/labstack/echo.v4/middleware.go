@@ -40,7 +40,9 @@ func GetMiddleware() echo.MiddlewareFunc {
 			data.Route = c.Path()
 			data.RouteParams = routeParams
 			data.RemoteAddress = &ip
-			http.ExtractRequestBody(httpRequest, &data)
+			body, size := http.TryExtractBodyWithSize(httpRequest)
+			data.Body = body
+			data.ContentLength = max(data.ContentLength, size)
 
 			reqCtx := request.SetContext(httpRequest.Context(), data)
 			c.SetRequest(httpRequest.WithContext(reqCtx))
