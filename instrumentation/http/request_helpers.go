@@ -37,11 +37,12 @@ func CookiesToMap(cookies []*http.Cookie) map[string][]string {
 // RouteParams, RemoteAddress, Body) before calling request.SetContext.
 func ContextDataFromRequest(r *http.Request) request.ContextData {
 	return request.ContextData{
-		URL:     FullURL(r),
-		Path:    r.URL.Path,
-		Method:  r.Method,
-		Query:   r.URL.Query(),
-		Headers: HeadersToMap(r.Header),
-		Cookies: CookiesToMap(r.Cookies()),
+		URL:           FullURL(r),
+		Path:          r.URL.Path,
+		Method:        r.Method,
+		Query:         r.URL.Query(),
+		Headers:       HeadersToMap(r.Header),
+		Cookies:       CookiesToMap(r.Cookies()),
+		ContentLength: r.ContentLength,
 	}
 }

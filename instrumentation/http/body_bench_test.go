@@ -20,7 +20,7 @@ func BenchmarkTryExtractBodyMemory(b *testing.B) {
 				req.ContentLength = size
 				req.Header.Set("Content-Type", "application/octet-stream")
 
-				TryExtractBody(req)
+				TryExtractBodyWithSize(req)
 
 				_ = req.Body.Close()
 			}

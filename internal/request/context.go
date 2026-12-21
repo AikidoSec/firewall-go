@@ -22,6 +22,7 @@ type Context struct {
 	RouteParams        map[string]string
 	RemoteAddress      *string
 	Body               any
+	ContentLength      int64
 	Cookies            map[string][]string
 	Source             string
 	Route              string

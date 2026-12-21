@@ -11,13 +11,11 @@ import (
 	"github.com/AikidoSec/firewall-go/internal/log"
 )
 
-// TryExtractBody attempts to extract body data from a request using both JSON
-// and form parsers, returning whichever finds data. Both are always attempted
-// so the firewall does not depend on Content-Type to decide what the backend
-// will process.
-func TryExtractBody(req *http.Request) any {
+// TryExtractBodyWithSize returns parsed body data and the number of bytes captured.
+// It tries both JSON and form parsers so inspection does not depend on Content-Type.
+func TryExtractBodyWithSize(req *http.Request) (any, int64) {
 	if req.Body == nil || req.Body == http.NoBody {
-		return copyParsedFormBody(req)
+		return copyParsedFormBody(req), 0
 	}
 
 	originalBody := req.Body
@@ -30,11 +28,12 @@ func TryExtractBody(req *http.Request) any {
 	// Ignore error - we still need to restore the request body.
 	_, _ = io.Copy(io.Discard, tee)
 	body := buf.Bytes()
+	size := int64(len(body))
 
 	req.Body = &replayBody{Reader: bytes.NewReader(body), Closer: originalBody, complete: tracked.complete && !tracked.failed}
 	if len(body) == 0 {
 		// Outer middleware may have already parsed and consumed the body.
-		return copyParsedFormBody(req)
+		return copyParsedFormBody(req), 0
 	}
 
 	// Parse only a private request so downstream middleware can still control
@@ -48,12 +47,12 @@ func TryExtractBody(req *http.Request) any {
 	bodyFromForm := tryExtractFormBody(inspectionReq)
 
 	if bodyFromJSON != nil && bodyFromForm != nil {
-		return []any{bodyFromJSON, bodyFromForm}
+		return []any{bodyFromJSON, bodyFromForm}, size
 	}
 	if bodyFromJSON != nil {
-		return bodyFromJSON
+		return bodyFromJSON, size
 	}
-	return bodyFromForm
+	return bodyFromForm, size
 }
 
 // copyParsedFormBody retains fields parsed by upstream middleware without
