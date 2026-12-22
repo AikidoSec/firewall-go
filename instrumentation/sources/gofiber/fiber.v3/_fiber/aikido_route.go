@@ -46,6 +46,7 @@ func aikidoResolveRoute(ctx any) (string, map[string]string, bool) {
 
 	detectionPath := c.getDetectionPath()
 	path := c.Path()
+	pathSlashes := c.pathSlashCount(app)
 
 	// Scratch array: c.values belongs to the router, which fills it at dispatch.
 	var values [maxParams]string
@@ -54,7 +55,7 @@ func aikidoResolveRoute(ctx any) (string, map[string]string, bool) {
 		if route.use || route.mount {
 			continue
 		}
-		if !route.match(detectionPath, path, &values) {
+		if !route.match(detectionPath, path, &values, pathSlashes) {
 			continue
 		}
 
