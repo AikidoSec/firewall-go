@@ -577,3 +577,35 @@ func TestTryExtractBodyPassesThroughMaxBytesError(t *testing.T) {
 		assert.Equal(t, http.StatusRequestEntityTooLarge, resp.StatusCode)
 	})
 }
+
+func TestTryExtractBodyReportsMaxBytesErrorWithFinalRead(t *testing.T) {
+	const limit = 1024
+	payload := strings.Repeat("a", 4*limit)
+
+	for _, tc := range []struct {
+		name    string
+		inspect bool
+	}{
+		{name: "without inspection", inspect: false},
+		{name: "with inspection", inspect: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/upload", strings.NewReader(payload))
+			req.ContentLength = -1
+			req.TransferEncoding = []string{"chunked"}
+			req.Body = http.MaxBytesReader(httptest.NewRecorder(), req.Body, limit)
+			if tc.inspect {
+				TryExtractBodyWithSize(req)
+			}
+
+			// A handler that stops after one read must still see the limit error,
+			// as MaxBytesReader returns it together with the last bytes.
+			n, err := req.Body.Read(make([]byte, 2*limit))
+
+			assert.Equal(t, limit, n)
+			var limitErr *http.MaxBytesError
+			require.ErrorAs(t, err, &limitErr)
+			assert.Equal(t, int64(limit), limitErr.Limit)
+		})
+	}
+}

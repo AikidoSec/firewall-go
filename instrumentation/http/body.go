@@ -88,12 +88,17 @@ type replayBody struct {
 	limitErr error
 }
 
+// Read returns the limit error together with the last captured bytes, as
+// http.MaxBytesReader does, so a handler that stops after that read sees it.
 func (r *replayBody) Read(p []byte) (int, error) {
 	n, err := r.Reader.Read(p)
-	if err == io.EOF && r.limitErr != nil {
-		return n, r.limitErr
+	if r.limitErr == nil || (err != nil && err != io.EOF) {
+		return n, err
 	}
-	return n, err
+	if remaining, ok := r.Reader.(interface{ Len() int }); ok && err == nil && remaining.Len() > 0 {
+		return n, nil
+	}
+	return n, r.limitErr
 }
 
 // Track errors during both JSON inspection and draining. A parser may consume
