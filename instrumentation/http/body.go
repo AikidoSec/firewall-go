@@ -92,7 +92,7 @@ type replayBody struct {
 // http.MaxBytesReader does, so a handler that stops after that read sees it.
 func (r *replayBody) Read(p []byte) (int, error) {
 	n, err := r.Reader.Read(p)
-	if r.limitErr == nil || (err != nil && err != io.EOF) {
+	if r.limitErr == nil {
 		return n, err
 	}
 	if remaining, ok := r.Reader.(interface{ Len() int }); ok && err == nil && remaining.Len() > 0 {
