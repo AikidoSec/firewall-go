@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -531,4 +532,48 @@ func TestTryExtractBodyRestoresBody(t *testing.T) {
 			assert.Equal(t, tc.body, string(restored))
 		})
 	}
+}
+
+func TestTryExtractBodyPassesThroughMaxBytesError(t *testing.T) {
+	const limit = 1024
+	payload := strings.Repeat("a", 4*limit)
+
+	t.Run("unit", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/upload", strings.NewReader(payload))
+		req.ContentLength = -1
+		req.TransferEncoding = []string{"chunked"}
+		req.Body = http.MaxBytesReader(httptest.NewRecorder(), req.Body, limit)
+
+		TryExtractBodyWithSize(req)
+
+		_, err := io.ReadAll(req.Body)
+		var limitErr *http.MaxBytesError
+		require.ErrorAs(t, err, &limitErr, "handler must see the server's body limit error")
+		assert.Equal(t, int64(limit), limitErr.Limit)
+	})
+
+	t.Run("server with chunked request", func(t *testing.T) {
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			TryExtractBodyWithSize(r)
+			got, err := io.ReadAll(r.Body)
+			var limitErr *http.MaxBytesError
+			if errors.As(err, &limitErr) {
+				http.Error(w, "too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			w.Header().Set("X-Received", strconv.Itoa(len(got)))
+		})
+		srv := httptest.NewServer(http.MaxBytesHandler(handler, limit))
+		defer srv.Close()
+
+		// A reader of unknown length makes the client send Transfer-Encoding: chunked.
+		req, err := http.NewRequest(http.MethodPost, srv.URL, io.MultiReader(strings.NewReader(payload)))
+		require.NoError(t, err)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+
+		t.Logf("status=%d received=%q", resp.StatusCode, resp.Header.Get("X-Received"))
+		assert.Equal(t, http.StatusRequestEntityTooLarge, resp.StatusCode)
+	})
 }

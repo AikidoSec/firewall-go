@@ -25,12 +25,18 @@ func TryExtractBodyWithSize(req *http.Request) (any, int64) {
 	bodyFromJSON := ExtractJSONFromReader(tee)
 
 	// Drain any remaining bytes to ensure full body is available in request.
-	// Ignore error - we still need to restore the request body.
+	// Ignore error - we still need to restore the request body. A body limit
+	// error is kept by the tracker and replayed once the captured bytes are read.
 	_, _ = io.Copy(io.Discard, tee)
 	body := buf.Bytes()
 	size := int64(len(body))
 
-	req.Body = &replayBody{Reader: bytes.NewReader(body), Closer: originalBody, complete: tracked.complete && !tracked.failed}
+	req.Body = &replayBody{
+		Reader:   bytes.NewReader(body),
+		Closer:   originalBody,
+		complete: tracked.complete && !tracked.failed,
+		limitErr: tracked.limitErr,
+	}
 	if len(body) == 0 {
 		// Outer middleware may have already parsed and consumed the body.
 		return copyParsedFormBody(req), 0
@@ -73,10 +79,21 @@ func copyParsedFormBody(req *http.Request) any {
 }
 
 // replayBody reads captured bytes while preserving the original body's Close.
+// If the original body hit a size limit, the replay ends with that error
+// instead of io.EOF so the application still rejects the request.
 type replayBody struct {
 	io.Reader
 	io.Closer
 	complete bool
+	limitErr error
+}
+
+func (r *replayBody) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err == io.EOF && r.limitErr != nil {
+		return n, r.limitErr
+	}
+	return n, err
 }
 
 // Track errors during both JSON inspection and draining. A parser may consume
@@ -85,6 +102,7 @@ type bodyReadTracker struct {
 	io.Reader
 	complete bool
 	failed   bool
+	limitErr error
 }
 
 func (r *bodyReadTracker) Read(p []byte) (int, error) {
@@ -93,6 +111,10 @@ func (r *bodyReadTracker) Read(p []byte) (int, error) {
 		r.complete = true
 	} else if err != nil {
 		r.failed = true
+		var limitErr *http.MaxBytesError
+		if r.limitErr == nil && errors.As(err, &limitErr) {
+			r.limitErr = err
+		}
 	}
 	return n, err
 }
