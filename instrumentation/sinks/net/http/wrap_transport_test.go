@@ -10,7 +10,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"runtime"
 	"testing"
+	"time"
+	"weak"
 
 	zenhttp "github.com/AikidoSec/firewall-go/instrumentation/http"
 	"github.com/AikidoSec/firewall-go/internal/agent"
@@ -66,6 +69,32 @@ func TestProtectTransport_InjectsOnce(t *testing.T) {
 	assert.Equal(t, reflect.ValueOf(sentinel).Pointer(), reflect.ValueOf(tr.DialContext).Pointer())
 }
 
+func TestProtectTransport_RemovesUnreachableTransport(t *testing.T) {
+	live := &http.Transport{}
+	ProtectTransport(live)
+	liveKey := weak.Make(live)
+
+	deadKey := func() weak.Pointer[http.Transport] {
+		tr := &http.Transport{}
+		ProtectTransport(tr)
+		key := weak.Make(tr)
+		_, ok := protectedTransports.Load(key)
+		runtime.KeepAlive(tr)
+		require.True(t, ok, "transport should be tracked while reachable")
+		return key
+	}()
+
+	require.Eventually(t, func() bool {
+		runtime.GC()
+		_, tracked := protectedTransports.Load(deadKey)
+		return !tracked
+	}, 5*time.Second, 10*time.Millisecond, "unreachable transport should be removed from the registry")
+	assert.Nil(t, deadKey.Value())
+	_, tracked := protectedTransports.Load(liveKey)
+	assert.True(t, tracked, "reachable transport should still be tracked")
+	runtime.KeepAlive(live)
+}
+
 // Installing the dialer while protection is off avoids modifying a transport
 // later, once it may already be dialing on another goroutine.
 func TestProtectTransport_InjectsWhileProtectionDisabled(t *testing.T) {
@@ -87,11 +116,6 @@ func TestProtectTransport_SetsForceAttemptHTTP2_WhenDialContextWasNil(t *testing
 	defer agent.SetCloudClient(originalClient)
 	agent.SetCloudClient(testutil.NewMockCloudClient())
 
-	protectedTransports.Range(func(key, value any) bool {
-		protectedTransports.Delete(key)
-		return true
-	})
-
 	tr := &http.Transport{}
 	assert.False(t, tr.ForceAttemptHTTP2)
 	ProtectTransport(tr)
@@ -107,11 +131,6 @@ func TestProtectTransport_PreservesForceAttemptHTTP2_WhenDialContextWasSet(t *te
 	originalClient := agent.GetCloudClient()
 	defer agent.SetCloudClient(originalClient)
 	agent.SetCloudClient(testutil.NewMockCloudClient())
-
-	protectedTransports.Range(func(key, value any) bool {
-		protectedTransports.Delete(key)
-		return true
-	})
 
 	var d net.Dialer
 	tr := &http.Transport{DialContext: d.DialContext}
@@ -129,11 +148,6 @@ func TestProtectTransport_PreservesForceAttemptHTTP2_WhenTLSClientConfigWasSet(t
 	originalClient := agent.GetCloudClient()
 	defer agent.SetCloudClient(originalClient)
 	agent.SetCloudClient(testutil.NewMockCloudClient())
-
-	protectedTransports.Range(func(key, value any) bool {
-		protectedTransports.Delete(key)
-		return true
-	})
 
 	tr := &http.Transport{TLSClientConfig: &tls.Config{}}
 	assert.False(t, tr.ForceAttemptHTTP2)

@@ -5,8 +5,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strconv"
 	"sync"
+	"weak"
 
 	"github.com/AikidoSec/firewall-go/internal/normalize"
 	"github.com/AikidoSec/firewall-go/internal/request"
@@ -114,7 +116,7 @@ func WrapTransport(rt http.RoundTripper) http.RoundTripper {
 }
 
 var (
-	protectedTransports sync.Map   // map[*http.Transport]struct{}
+	protectedTransports sync.Map   // map[weak.Pointer[http.Transport]]struct{}
 	protectMu           sync.Mutex // guards first-time DialContext injection per transport
 )
 
@@ -133,9 +135,10 @@ func ProtectTransport(t *http.Transport) {
 	if t == nil {
 		return
 	}
+	key := weak.Make(t)
 	// Stored only after the fields are written, so a hit here also means this
 	// goroutine sees the injected dialer.
-	if _, ok := protectedTransports.Load(t); ok {
+	if _, ok := protectedTransports.Load(key); ok {
 		return
 	}
 
@@ -144,7 +147,7 @@ func ProtectTransport(t *http.Transport) {
 	protectMu.Lock()
 	defer protectMu.Unlock()
 
-	if _, ok := protectedTransports.Load(t); ok {
+	if _, ok := protectedTransports.Load(key); ok {
 		return
 	}
 
@@ -187,5 +190,10 @@ func ProtectTransport(t *http.Transport) {
 		t.ForceAttemptHTTP2 = true
 	}
 
-	protectedTransports.Store(t, struct{}{})
+	// Keep the marker for the transport's lifetime without keeping the
+	// transport alive. Evicting a live marker could cause a racy second injection.
+	protectedTransports.Store(key, struct{}{})
+	runtime.AddCleanup(t, func(key weak.Pointer[http.Transport]) {
+		protectedTransports.Delete(key)
+	}, key)
 }
