@@ -16,7 +16,6 @@ import (
 	"time"
 
 	zengf "github.com/AikidoSec/firewall-go/instrumentation/sources/gogf/gf.v2"
-	zennethttp "github.com/AikidoSec/firewall-go/instrumentation/sources/net/http"
 	"github.com/AikidoSec/firewall-go/internal/agent"
 	"github.com/AikidoSec/firewall-go/internal/agent/aikido_types"
 	"github.com/AikidoSec/firewall-go/internal/agent/config"
@@ -43,11 +42,7 @@ func TestSidequest(t *testing.T) {
 	testutil.TestSidequestMiddleware(t, func(app http.Handler) http.Handler {
 		s := newServer(t)
 		s.Use(zengf.GetMiddleware())
-		// Exercise a miss through a second HTTP source on the same request.
-		nested := zennethttp.WrapHandler(app)
-		for _, path := range []string{"/decoy", "/miss", "/form", "/blocked"} {
-			s.BindHandler("POST:"+path, func(r *ghttp.Request) { nested.ServeHTTP(r.Response.BufferWriter, r.Request) })
-		}
+		s.BindHandler("GET:/test", func(r *ghttp.Request) { app.ServeHTTP(r.Response.BufferWriter, r.Request) })
 		return start(t, s)
 	})
 }

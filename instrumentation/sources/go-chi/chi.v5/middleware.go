@@ -72,10 +72,6 @@ func GetMiddleware() func(next http.Handler) http.Handler {
 				return
 			}
 
-			if zenhttp.TrySidequest(w, wrappedR, ip) {
-				return
-			}
-
 			// Wrap the ResponseWriter to capture the status code
 			recorder := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 

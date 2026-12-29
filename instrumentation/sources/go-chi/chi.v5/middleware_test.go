@@ -44,9 +44,7 @@ func TestSidequest(t *testing.T) {
 	testutil.TestSidequestMiddleware(t, func(app http.Handler) http.Handler {
 		router := chi.NewRouter()
 		router.Use(zenchi.GetMiddleware())
-		for _, path := range []string{"/decoy", "/miss", "/form", "/blocked"} {
-			router.Post(path, app.ServeHTTP)
-		}
+		router.Get("/test", app.ServeHTTP)
 		return router
 	})
 }

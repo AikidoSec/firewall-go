@@ -78,5 +78,10 @@ func OnInitRequest(ctx context.Context) *Response {
 		return &Response{403, msg}
 	}
 
+	if agent.IsSidequestIP(ip) {
+		msg := fmt.Sprintf("Your IP address is blocked due to suspicious activity. (Your IP: %s)", ip)
+		return &Response{403, msg}
+	}
+
 	return nil
 }

@@ -22,11 +22,11 @@ func (f sidequestTestTransport) RoundTrip(r *http.Request) (*http.Response, erro
 	return f(r)
 }
 
-func TestSidequestForIP(t *testing.T) {
+func TestIsSidequestIP(t *testing.T) {
 	client := &cloud.Client{}
 	const listedIP = "192.0.2.1"
 	listed := map[netip.Addr]struct{}{netip.MustParseAddr(listedIP): {}}
-	enabled := &SidequestSnapshot{client: client, enabled: true, ips: listed}
+	enabled := &sidequestConfigSnapshot{client: client, enabled: true, ips: listed}
 	previousClient := GetCloudClient()
 	previousSnapshot := sidequestSnapshot.Load()
 	t.Cleanup(func() {
@@ -36,58 +36,53 @@ func TestSidequestForIP(t *testing.T) {
 
 	for _, tt := range []struct {
 		name     string
-		snapshot *SidequestSnapshot
+		snapshot *sidequestConfigSnapshot
 		client   CloudClient
 		ip       string
-		wantIPs  bool
 		wantHit  bool
 	}{
 		{name: "no snapshot", client: client, ip: listedIP},
-		{name: "disabled", snapshot: &SidequestSnapshot{client: client, ips: listed}, client: client, ip: listedIP},
-		{name: "empty list", snapshot: &SidequestSnapshot{client: client, enabled: true}, client: client, ip: listedIP},
-		{name: "listed IP", snapshot: enabled, client: client, ip: listedIP, wantIPs: true, wantHit: true},
-		{name: "mapped IPv4", snapshot: enabled, client: client, ip: "::ffff:192.0.2.1", wantIPs: true, wantHit: true},
-		{name: "unlisted IP", snapshot: enabled, client: client, ip: "192.0.2.2", wantIPs: true},
-		{name: "malformed IP", snapshot: enabled, client: client, ip: "not-an-ip", wantIPs: true},
-		{name: "no active client", snapshot: enabled, ip: listedIP, wantIPs: true},
-		{name: "client changed", snapshot: enabled, client: &cloud.Client{}, ip: listedIP, wantIPs: true},
+		{name: "disabled", snapshot: &sidequestConfigSnapshot{client: client, ips: listed}, client: client, ip: listedIP},
+		{name: "empty list", snapshot: &sidequestConfigSnapshot{client: client, enabled: true}, client: client, ip: listedIP},
+		{name: "listed IP", snapshot: enabled, client: client, ip: listedIP, wantHit: true},
+		{name: "mapped IPv4", snapshot: enabled, client: client, ip: "::ffff:192.0.2.1", wantHit: true},
+		{name: "scoped mapped IPv4", snapshot: enabled, client: client, ip: "::ffff:192.0.2.1%eth0"},
+		{name: "unlisted IP", snapshot: enabled, client: client, ip: "192.0.2.2"},
+		{name: "malformed IP", snapshot: enabled, client: client, ip: "not-an-ip"},
+		{name: "no active client", snapshot: enabled, ip: listedIP},
+		{name: "client changed", snapshot: enabled, client: &cloud.Client{}, ip: listedIP},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			sidequestSnapshot.Store(tt.snapshot)
 			SetCloudClient(tt.client)
 
-			require.Equal(t, tt.wantIPs, HasSidequestIPs())
-			snapshot, matchedClient := SidequestForIP(tt.ip)
-			if tt.wantHit {
-				require.Same(t, tt.snapshot, snapshot)
-				require.Same(t, client, matchedClient)
-			} else {
-				require.Nil(t, snapshot)
-				require.Nil(t, matchedClient)
-			}
+			require.Equal(t, tt.wantHit, IsSidequestIP(tt.ip))
 		})
 	}
 }
 
 func TestSidequestSnapshotRefresh(t *testing.T) {
 	const initial int64 = 1796040000000
+	const enabledEmptyList = `,"enabled":true,"sidequestIPs":[]`
 	for _, tt := range []struct {
 		name       string
 		timestamp  string
-		limitJSON  string
+		fields     string
 		wantUpdate bool
+		wantEnable bool
 	}{
-		{name: "newer milliseconds", timestamp: "1796040000001", wantUpdate: true},
+		{name: "newer milliseconds", timestamp: "1796040000001", wantUpdate: true, wantEnable: true},
+		{name: "disabled", timestamp: "1796040000001", fields: `,"enabled":false,"sidequestIPs":[]`, wantUpdate: true},
+		{name: "ignore old decoy settings", timestamp: "1796040000001", fields: enabledEmptyList + `,"maxInflightRequests":"obsolete"`, wantUpdate: true, wantEnable: true},
 		{name: "equal timestamp", timestamp: "1796040000000"},
 		{name: "older timestamp", timestamp: "1796039999999"},
 		{name: "zero timestamp", timestamp: "0"},
 		{name: "negative timestamp", timestamp: "-1"},
 		{name: "invalid timestamp type", timestamp: `"invalid"`},
-		{name: "missing inflight limit", timestamp: "1796040000001", limitJSON: " "},
-		{name: "zero inflight limit", timestamp: "1796040000001", limitJSON: `,"maxInflightRequests":0`},
-		{name: "negative inflight limit", timestamp: "1796040000001", limitJSON: `,"maxInflightRequests":-1`},
-		{name: "fractional inflight limit", timestamp: "1796040000001", limitJSON: `,"maxInflightRequests":1.5`},
-		{name: "string inflight limit", timestamp: "1796040000001", limitJSON: `,"maxInflightRequests":"100"`},
+		{name: "missing enabled", timestamp: "1796040000001", fields: `,"sidequestIPs":[]`},
+		{name: "missing IP list", timestamp: "1796040000001", fields: `,"enabled":true`},
+		{name: "null IP list", timestamp: "1796040000001", fields: `,"enabled":true,"sidequestIPs":null`},
+		{name: "invalid IP list", timestamp: "1796040000001", fields: `,"enabled":true,"sidequestIPs":["invalid"]`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			originalTransport := http.DefaultTransport
@@ -96,25 +91,23 @@ func TestSidequestSnapshotRefresh(t *testing.T) {
 				http.DefaultTransport = originalTransport
 				sidequestSnapshot.Store(originalSnapshot)
 			})
-			limitJSON := tt.limitJSON
-			if limitJSON == "" {
-				limitJSON = `,"maxInflightRequests":100`
+			fields := tt.fields
+			if fields == "" {
+				fields = enabledEmptyList
 			}
 			http.DefaultTransport = sidequestTestTransport(func(*http.Request) (*http.Response, error) {
-				body := fmt.Sprintf(`{"updatedAt":%s,"enabled":true,"sidequestIPs":[],"responseTimeoutMs":100,"maxBodySizeBytes":4096%s}`, tt.timestamp, limitJSON)
+				body := fmt.Sprintf(`{"updatedAt":%s%s}`, tt.timestamp, fields)
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 			})
 			client := cloud.NewClient(&cloud.ClientConfig{APIEndpoint: "http://runtime.test", Token: "test-token"})
-			previous := &SidequestSnapshot{updatedAt: initial, client: client, MaxInflightRequests: 10}
+			previous := &sidequestConfigSnapshot{updatedAt: initial, client: client, enabled: true}
 			sidequestSnapshot.Store(previous)
 			refreshSidequest(context.Background(), client)
 			if tt.wantUpdate {
 				snapshot := sidequestSnapshot.Load()
 				require.Equal(t, initial+1, snapshot.updatedAt)
-				require.True(t, snapshot.enabled)
-				require.Equal(t, 100*time.Millisecond, snapshot.Timeout)
-				require.Equal(t, 4096, snapshot.MaxBodySize)
-				require.Equal(t, 100, snapshot.MaxInflightRequests)
+				require.Equal(t, tt.wantEnable, snapshot.enabled)
+				require.Empty(t, snapshot.ips)
 			} else {
 				require.Same(t, previous, sidequestSnapshot.Load())
 			}
@@ -128,10 +121,9 @@ func TestApplySidequestIPsChanged(t *testing.T) {
 	removed := netip.MustParseAddr("192.0.2.1")
 	retained := netip.MustParseAddr("192.0.2.2")
 	added := netip.MustParseAddr("2001:db8::1")
-	previous := &SidequestSnapshot{
+	previous := &sidequestConfigSnapshot{
 		updatedAt: initial, client: client, enabled: true,
-		ips:     map[netip.Addr]struct{}{removed: {}, retained: {}},
-		Timeout: time.Second, MaxBodySize: 4096, MaxInflightRequests: 100,
+		ips: map[netip.Addr]struct{}{removed: {}, retained: {}},
 	}
 	original := sidequestSnapshot.Swap(previous)
 	t.Cleanup(func() { sidequestSnapshot.Store(original) })
@@ -158,10 +150,9 @@ func TestApplySidequestIPsChanged(t *testing.T) {
 	require.Same(t, previous, sidequestSnapshot.Load())
 	applySidequestIPsChanged(ctx, client, change)
 	next := sidequestSnapshot.Load()
-	require.Equal(t, &SidequestSnapshot{
+	require.Equal(t, &sidequestConfigSnapshot{
 		updatedAt: initial + 1, client: client, enabled: true,
-		ips:     map[netip.Addr]struct{}{added: {}, retained: {}},
-		Timeout: time.Second, MaxBodySize: 4096, MaxInflightRequests: 100,
+		ips: map[netip.Addr]struct{}{added: {}, retained: {}},
 	}, next)
 	require.Equal(t, map[netip.Addr]struct{}{removed: {}, retained: {}}, previous.ips)
 
@@ -212,7 +203,7 @@ data: {"added":["192.0.2.3"],"removed":[],"updatedAt":102}
 				}
 			case "/api/runtime/sidequest/config":
 				refreshes = append(refreshes, connections)
-				body = `{"updatedAt":100,"enabled":true,"sidequestIPs":["192.0.2.1"],"responseTimeoutMs":100,"maxBodySizeBytes":4096,"maxInflightRequests":100}`
+				body = `{"updatedAt":100,"enabled":true,"sidequestIPs":["192.0.2.1"]}`
 			default:
 				return nil, fmt.Errorf("unexpected request path: %s", r.URL.Path)
 			}

@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"maps"
-	"math"
 	"net/netip"
 	"sync/atomic"
 	"time"
@@ -13,17 +12,14 @@ import (
 
 const sidequestConfigFetchTimeout = 10 * time.Second
 
-type SidequestSnapshot struct {
-	updatedAt           int64
-	client              *cloud.Client
-	enabled             bool
-	ips                 map[netip.Addr]struct{}
-	Timeout             time.Duration
-	MaxBodySize         int
-	MaxInflightRequests int
+type sidequestConfigSnapshot struct {
+	updatedAt int64
+	client    *cloud.Client
+	enabled   bool
+	ips       map[netip.Addr]struct{}
 }
 
-var sidequestSnapshot atomic.Pointer[SidequestSnapshot]
+var sidequestSnapshot atomic.Pointer[sidequestConfigSnapshot]
 
 func applySidequestIPsChanged(ctx context.Context, client *cloud.Client, change cloud.SidequestIPsChangedData) {
 	if change.UpdatedAt <= 0 || change.Added == nil || change.Removed == nil {
@@ -63,28 +59,20 @@ func applySidequestIPsChanged(ctx context.Context, client *cloud.Client, change 
 	}
 }
 
-func HasSidequestIPs() bool {
-	snapshot := sidequestSnapshot.Load()
-	return snapshot != nil && snapshot.enabled && len(snapshot.ips) != 0
-}
-
-func SidequestForIP(ip string) (*SidequestSnapshot, *cloud.Client) {
+func IsSidequestIP(ip string) bool {
 	snapshot := sidequestSnapshot.Load()
 	if snapshot == nil || !snapshot.enabled || len(snapshot.ips) == 0 {
-		return nil, nil
+		return false
 	}
 	addr, err := netip.ParseAddr(ip)
-	if err != nil {
-		return nil, nil
+	if err != nil || addr.Zone() != "" {
+		return false
 	}
 	if _, ok := snapshot.ips[addr.Unmap()]; !ok {
-		return nil, nil
+		return false
 	}
 	client, ok := GetCloudClient().(*cloud.Client)
-	if !ok || client != snapshot.client {
-		return nil, nil
-	}
-	return snapshot, client
+	return ok && client == snapshot.client
 }
 
 func refreshSidequest(ctx context.Context, client CloudClient) {
@@ -98,8 +86,7 @@ func refreshSidequest(ctx context.Context, client CloudClient) {
 	if err != nil || cfg == nil || ctx.Err() != nil {
 		return
 	}
-	if cfg.UpdatedAt <= 0 || cfg.ResponseTimeoutMs <= 0 || cfg.MaxBodySizeBytes <= 0 || cfg.MaxInflightRequests <= 0 ||
-		int64(cfg.ResponseTimeoutMs) > math.MaxInt64/int64(time.Millisecond) {
+	if cfg.UpdatedAt <= 0 || cfg.Enabled == nil || cfg.IPs == nil {
 		return
 	}
 
@@ -107,14 +94,11 @@ func refreshSidequest(ctx context.Context, client CloudClient) {
 	if !valid {
 		return
 	}
-	snapshot := &SidequestSnapshot{
-		updatedAt:           cfg.UpdatedAt,
-		client:              sq,
-		enabled:             cfg.Enabled,
-		ips:                 ips,
-		Timeout:             time.Duration(cfg.ResponseTimeoutMs) * time.Millisecond,
-		MaxBodySize:         cfg.MaxBodySizeBytes,
-		MaxInflightRequests: cfg.MaxInflightRequests,
+	snapshot := &sidequestConfigSnapshot{
+		updatedAt: cfg.UpdatedAt,
+		client:    sq,
+		enabled:   *cfg.Enabled,
+		ips:       ips,
 	}
 	for {
 		previous := sidequestSnapshot.Load()

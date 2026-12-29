@@ -52,9 +52,6 @@ func GetMiddleware() echo.MiddlewareFunc {
 			if res != nil {
 				return c.String(res.StatusCode, res.Message)
 			}
-			if !c.Response().Committed && http.TrySidequest(c.Response(), c.Request(), ip) {
-				return nil
-			}
 
 			var err error
 			request.Wrap(reqCtx, func() {
