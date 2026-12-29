@@ -7,7 +7,7 @@ toolchain go1.26.11
 replace github.com/AikidoSec/firewall-go => ../../../../
 
 require (
-	github.com/AikidoSec/firewall-go v1.2.16
+	github.com/AikidoSec/firewall-go v1.2.17
 	github.com/labstack/echo/v5 v5.4.7
 	github.com/stretchr/testify v1.11.1
 )
