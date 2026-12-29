@@ -56,21 +56,9 @@ func newTestApp() *fiber.App {
 func TestSidequest(t *testing.T) {
 	app := newTestApp()
 	app.Use(zenfiber.GetMiddleware(), zenfiber.GetMiddleware())
-	for _, path := range []string{"/decoy", "/miss", "/form", "/blocked"} {
-		app.Post(path, func(c fiber.Ctx) error { return c.Send(c.BodyRaw()) })
-	}
+	app.Get("/test", func(c fiber.Ctx) error { return c.SendString("OK") })
 	testutil.TestSidequestRequests(t, func(r *http.Request) (*http.Response, error) {
 		return app.Test(r)
-	})
-}
-
-func TestSidequestAbsoluteFormRequestTarget(t *testing.T) {
-	testutil.TestSidequestRequestTargets(t, func(ln net.Listener) func() {
-		app := fiber.New()
-		app.Use(zenfiber.GetMiddleware())
-		app.All("/*", func(c fiber.Ctx) error { return c.SendString("real") })
-		go func() { _ = app.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true}) }()
-		return func() { _ = app.Shutdown() }
 	})
 }
 
@@ -85,22 +73,6 @@ func TestMiddlewareURLForAbsoluteFormRequestTarget(t *testing.T) {
 
 	_, url := testutil.RawGet(t, ln.Addr().String(), "http://localhost/route?a=1")
 	assert.Equal(t, "http://localhost/route?a=1", url)
-}
-
-func TestSidequestStreamingPost(t *testing.T) {
-	app := newTestApp()
-	app.Use(func(c fiber.Ctx) error {
-		// Present a stream to Zen without relying on Fiber's wire-level thresholds.
-		body := bytes.Clone(c.BodyRaw())
-		c.Request().SetBodyStream(bytes.NewReader(body), -1)
-		return c.Next()
-	}, zenfiber.GetMiddleware())
-	for _, path := range []string{"/decoy", "/form"} {
-		app.Post(path, func(c fiber.Ctx) error { return c.Send(c.BodyRaw()) })
-	}
-	testutil.TestSidequestStreamingRequests(t, func(r *http.Request) (*http.Response, error) {
-		return app.Test(r)
-	})
 }
 
 // Route patterns and params need the resolver that zen-go injects into fiber,

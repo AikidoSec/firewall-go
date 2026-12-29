@@ -50,15 +50,11 @@ func GetMiddleware() ghttp.HandlerFunc {
 			return
 		}
 
-		reqCtx, ip := setContext(r)
+		reqCtx := setContext(r)
 
 		// Write a possible response (i.e. geo-blocking, bot blocking)
 		if res := zenhttp.OnInitRequest(reqCtx); res != nil {
 			r.Response.WriteStatus(res.StatusCode, res.Message)
-			return
-		}
-
-		if zenhttp.TrySidequest(r.Response.BufferWriter, r.Request, ip) {
 			return
 		}
 
@@ -68,7 +64,7 @@ func GetMiddleware() ghttp.HandlerFunc {
 	}
 }
 
-func setContext(r *ghttp.Request) (context.Context, string) {
+func setContext(r *ghttp.Request) context.Context {
 	ip := zenhttp.GetClientIP(r.Request)
 
 	data := zenhttp.ContextDataFromRequest(r.Request)
@@ -82,7 +78,7 @@ func setContext(r *ghttp.Request) (context.Context, string) {
 	reqCtx := request.SetContext(r.Context(), data)
 	r.SetCtx(reqCtx)
 
-	return reqCtx, ip
+	return reqCtx
 }
 
 // servedAsStaticFile returns whether GoFrame serves the request straight from disk, in which
@@ -101,17 +97,13 @@ func beforeStaticFile(r *ghttp.Request) {
 		return
 	}
 
-	reqCtx, ip := setContext(r)
+	reqCtx := setContext(r)
 	r.SetCtxVar(staticFileRequestKey{}, true)
 
 	if res := zenhttp.OnInitRequest(reqCtx); res != nil {
 		r.Response.WriteStatus(res.StatusCode, res.Message)
 		r.ExitAll()
 		return
-	}
-
-	if zenhttp.TrySidequest(r.Response.BufferWriter, r.Request, ip) {
-		r.ExitAll()
 	}
 }
 

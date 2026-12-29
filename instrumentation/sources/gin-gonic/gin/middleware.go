@@ -52,12 +52,6 @@ func GetMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		if !c.Writer.Written() && zenhttp.TrySidequest(c.Writer, c.Request, ip) {
-			c.Writer.WriteHeaderNow()
-			c.Abort()
-			return
-		}
-
 		// Run post request in defer to still trigger it on panics
 		// It may not run depending where the recovery middleware sits in the middleware chain
 		defer func() {

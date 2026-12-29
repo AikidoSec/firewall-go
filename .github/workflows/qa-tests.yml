@@ -45,4 +45,5 @@ jobs:
             test-user-ip-from-proxy,
             test-user-ip-from-proxy-disabled,
             test-user-ip-from-proxy-trusted-cidr,
-            test-user-ip-from-proxy-two-hops
+            test-user-ip-from-proxy-two-hops,
+            test-sidequest

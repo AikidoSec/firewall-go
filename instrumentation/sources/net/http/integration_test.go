@@ -21,9 +21,7 @@ func TestServeMuxSidequestBeforeHandler(t *testing.T) {
 	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/runtime/sidequest/config":
-			_, _ = fmt.Fprint(w, `{"updatedAt":1796040000000,"enabled":true,"sidequestIPs":["203.0.113.9"],"responseTimeoutMs":100,"maxBodySizeBytes":4096,"maxInflightRequests":100}`)
-		case "/api/runtime/sidequest/response":
-			_, _ = fmt.Fprint(w, `{"kind":"decoy","status":200,"bodyBase64":"dGVzdCByZXNwb25zZQ=="}`)
+			_, _ = fmt.Fprint(w, `{"updatedAt":1796040000000,"enabled":true,"sidequestIPs":["203.0.113.9"]}`)
 		default:
 			_, _ = fmt.Fprint(w, `{}`)
 		}
@@ -32,7 +30,7 @@ func TestServeMuxSidequestBeforeHandler(t *testing.T) {
 	t.Setenv("AIKIDO_TOKEN", "test-token")
 	t.Setenv("AIKIDO_ENDPOINT", cloud.URL)
 	require.NoError(t, zen.Protect())
-	require.Eventually(t, agent.HasSidequestIPs, time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { return agent.IsSidequestIP("203.0.113.9") }, time.Second, time.Millisecond)
 
 	for _, status := range []int{http.StatusOK, http.StatusNotFound, http.StatusInternalServerError} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
@@ -47,8 +45,8 @@ func TestServeMuxSidequestBeforeHandler(t *testing.T) {
 			r.RemoteAddr = "203.0.113.9:1234"
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, r)
-			require.Equal(t, http.StatusOK, w.Code)
-			require.Equal(t, "test response", w.Body.String())
+			require.Equal(t, http.StatusForbidden, w.Code)
+			require.Equal(t, "Your IP address is blocked due to suspicious activity. (Your IP: 203.0.113.9)", w.Body.String())
 			require.False(t, handlerCalled, "Sidequest must run before the app handler")
 		})
 	}
